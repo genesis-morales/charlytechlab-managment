@@ -79,15 +79,28 @@ export default function CertificateDocument({ snapshot, certificate, onClose, on
           <div><span className="certificate-label">Tipo de operación</span><p>{snapshot.kind === 'sale' ? 'Venta de equipo' : 'Reparación'}</p></div>
           <div><span className="certificate-label">Referencia de la operación</span><p>{snapshot.operation.reference}</p></div>
           <div><span className="certificate-label">Fecha de venta o entrega</span><p>{certificateDate(snapshot.operation.date)}</p></div>
-          <div><span className="certificate-label">Referencia del comprobante</span><p>{snapshot.paymentReference}</p></div>
+          <div><span className="certificate-label">{snapshot.handover ? 'Referencia de cierre' : 'Referencia del comprobante'}</span><p>{snapshot.paymentReference}</p></div>
         </div></section>
         <section><h2>02 · Equipo o servicio cubierto</h2><div className="certificate-grid">
           <div><span className="certificate-label">Equipo</span><p>{snapshot.device.title}</p></div>
           <div><span className="certificate-label">Número de serie</span><p>{snapshot.device.serialNumber ?? 'No aplica (confirmado al emitir)'}</p></div>
           <div className="certificate-full"><span className="certificate-label">Detalle del equipo o trabajo realizado</span><p className="certificate-prose">{snapshot.device.description}</p></div>
         </div></section>
-        <section className="certificate-dates"><div><span className="certificate-label">Inicio de cobertura</span><strong>{certificateDate(snapshot.startsAt)}</strong></div><div><span className="certificate-label">Vencimiento</span><strong>{certificateDate(snapshot.expiresAt)}</strong></div></section>
-        <section><h2>03 · Cobertura específica</h2><p className="certificate-prose">{snapshot.coverage}</p></section>
+        {snapshot.handover && <section><h2>{snapshot.handover.kind === 'RETURNED' ? 'Devolución con trabajo registrado' : 'Entrega del equipo'}</h2>
+          <p className="certificate-prose">Receptor · {snapshot.handover.recipient}</p>
+          <p className="certificate-prose">{snapshot.handover.condition}</p>
+          {snapshot.handover.reason && <p className="certificate-prose">{snapshot.handover.reason}</p>}
+          <p className="certificate-prose">Accesorios devueltos · {snapshot.handover.accessories.join(', ') || 'Ninguno registrado'}</p>
+        </section>}
+        {snapshot.coverages?.length ? <section><h2>Coberturas por servicio</h2>
+          <ul className="space-y-2">{snapshot.coverages.map((item, index) => <li key={index} className="certificate-prose">
+            <strong>{item.service}</strong> · {item.policy}<br />{certificateDate(item.startsAt)} a {certificateDate(item.expiresAt)}
+            {item.conditions && <p className="whitespace-pre-wrap">{item.conditions}</p>}
+          </li>)}</ul>
+        </section> : <>
+          <section className="certificate-dates"><div><span className="certificate-label">Inicio de cobertura</span><strong>{certificateDate(snapshot.startsAt)}</strong></div><div><span className="certificate-label">Vencimiento</span><strong>{certificateDate(snapshot.expiresAt)}</strong></div></section>
+          <section><h2>03 · Cobertura específica</h2><p className="certificate-prose">{snapshot.coverage}</p></section>
+        </>}
         <section><h2>04 · Condiciones aplicables</h2><p className="certificate-prose">{snapshot.conditions}</p></section>
         <section className="certificate-verify"><div><strong>Consulta de la constancia</strong>{certificate ? <p><a href={verificationUrl} target="_blank" rel="noopener noreferrer">{verificationUrl}</a></p> : <p>El enlace de verificación se asignará al emitir.</p>}</div><div><strong>Contacto del negocio</strong><p>WhatsApp {snapshot.issuer.phone}</p></div></section>
         <footer><p>Conservá el certificado y el comprobante de la operación.</p>{draft && <p>Esta vista previa no acredita una garantía emitida.</p>}</footer>

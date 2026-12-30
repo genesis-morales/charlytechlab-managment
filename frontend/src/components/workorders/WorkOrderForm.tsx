@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useCreateWorkOrder } from '../../api/workorders'
 import { useCustomers } from '../../api/customers'
+import { useIntakeCapabilities } from '../../api/intakes'
+import { IntakeRegistration } from './IntakeRegistration'
 
 interface DeviceRow {
   deviceType: string
@@ -24,6 +26,14 @@ const EMPTY_DEVICE: DeviceRow = {
 }
 
 export default function WorkOrderForm() {
+  const { data, isLoading, isError } = useIntakeCapabilities()
+  if (isLoading) return <p role="status">Cargando formulario de órdenes…</p>
+  if (isError) return <p role="alert">No se pudo comprobar la disponibilidad del formulario.</p>
+  if (data?.version === 1) return <IntakeRegistration />
+  return <LegacyWorkOrderForm />
+}
+
+function LegacyWorkOrderForm() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const presetCustomerId = params.get('clienteId') ?? ''

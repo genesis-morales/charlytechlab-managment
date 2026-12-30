@@ -1,6 +1,14 @@
 import { useState } from 'react'
+import { intakeError, useIntakeCapabilities, useIntakeRecords } from '../../api/intakes'
+import { useWorkAuthorizations, type WorkAuthorization } from '../../api/authorizations'
+import { IntakeAppend } from './IntakeRegistration'
+import { IntakePanel } from './IntakePanel'
+import { AuthorizationFields, AuthorizationHistory } from './AuthorizationFields'
+import QualityPanel from './QualityPanel'
+import HandoverPanel from './HandoverPanel'
 import CertificatePanel from '../warranties/CertificatePanel'
 import { useNavigate } from 'react-router-dom'
+import { isAxiosError } from 'axios'
 import {
   useWorkOrder,
   useTransitionDevice,
@@ -28,37 +36,31 @@ function TransitionDialog({
   wod,
   orderId,
   onClose,
-}: { wod: WorkOrderDevice; orderId: string; onClose: () => void }) {
+  authorizations,
+}: { wod: WorkOrderDevice; orderId: string; onClose: () => void; authorizations?: WorkAuthorization[] }) {
   const [toStatus, setToStatus] = useState<WorkOrderDeviceStatus | ''>('')
   const [notes, setNotes] = useState('')
+  const [error, setError] = useState('')
+  const [authorizationId, setAuthorizationId] = useState('')
   const transition = useTransitionDevice()
+  const kind = toStatus === 'DIAGNOSING' ? 'DIAGNOSIS'
+    : ['APPROVED', 'WAITING_PARTS', 'REPAIRING', 'QUALITY_CHECK', 'READY_FOR_DELIVERY'].includes(toStatus) ? 'INTERVENTION' : null
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!toStatus) return
-    await transition.mutateAsync({ orderId, wodId: wod.id, toStatus, notes: notes || undefined })
-    onClose()
+    setError('')
+    try {
+      await transition.mutateAsync({ orderId, wodId: wod.id, toStatus, notes: notes || undefined, authorizationId: authorizationId || undefined })
+      onClose()
+    } catch (cause) {
+      const message = isAxiosError(cause) ? cause.response?.data?.error : undefined
+      setError(typeof message === 'string' ? message : 'No se pudo confirmar el cambio de estado.')
+    }
   }
 
-  // Opciones disponibles las trae el backend en el 422; aqui las calculamos tambien del lado del cliente
-  const ALLOWED: Record<WorkOrderDeviceStatus, WorkOrderDeviceStatus[]> = {
-    RECEIVED: ['DIAGNOSING', 'CANCELLED'],
-    DIAGNOSING: ['QUOTED', 'CANCELLED'],
-    QUOTED: ['AWAITING_APPROVAL', 'CANCELLED'],
-    AWAITING_APPROVAL: ['APPROVED', 'REJECTED_BY_CUSTOMER', 'CANCELLED'],
-    APPROVED: ['WAITING_PARTS', 'REPAIRING', 'CANCELLED'],
-    WAITING_PARTS: ['REPAIRING', 'CANCELLED'],
-    REPAIRING: ['QUALITY_CHECK', 'WAITING_PARTS', 'CANCELLED'],
-    QUALITY_CHECK: ['READY_FOR_DELIVERY', 'REPAIRING'],
-    READY_FOR_DELIVERY: ['DELIVERED', 'WARRANTY_CLAIM', 'CANCELLED'],
-    DELIVERED: ['CLOSED', 'WARRANTY_CLAIM'],
-    WARRANTY_CLAIM: ['REPAIRING', 'CLOSED'],
-    REJECTED_BY_CUSTOMER: ['CLOSED'],
-    CANCELLED: ['CLOSED'],
-    CLOSED: [],
-  }
-
-  const options = ALLOWED[wod.status] ?? []
+  const transitions = wod.transitions ?? []
+  const restrictions = transitions.filter(({ restriction }) => restriction)
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
@@ -71,15 +73,22 @@ function TransitionDialog({
         <form onSubmit={submit} className="space-y-3">
           <select
             value={toStatus}
-            onChange={(e) => setToStatus(e.target.value as WorkOrderDeviceStatus)}
+            onChange={(e) => { setToStatus(e.target.value as WorkOrderDeviceStatus); setAuthorizationId('') }}
             required
             className="w-full border rounded-md px-3 py-2 text-sm"
           >
             <option value="">Seleccionar nuevo estado…</option>
-            {options.map((s) => (
-              <option key={s} value={s}>{STATUS_LABELS[s]}</option>
+            {transitions.map(({ status, restriction }) => (
+              <option key={status} value={status} disabled={Boolean(restriction)}>{STATUS_LABELS[status]}</option>
             ))}
           </select>
+          {restrictions.map(({ status, restriction }) => (
+            <p key={status} className="text-xs text-amber-800">{restriction}</p>
+          ))}
+          {!wod.transitions && <p role="status" className="text-xs text-amber-800">El servidor no informa los cambios de estado disponibles.</p>}
+          {authorizations && kind && <AuthorizationSelect entries={authorizations.filter(item => item.kind === kind)}
+            value={authorizationId} onChange={setAuthorizationId} />}
+          {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -91,7 +100,7 @@ function TransitionDialog({
             <button type="button" onClick={onClose} className="px-3 py-1.5 text-sm border rounded-md">Cancelar</button>
             <button
               type="submit"
-              disabled={!toStatus || transition.isPending}
+              disabled={!toStatus || transition.isPending || Boolean(authorizations && kind && !authorizationId)}
               className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
             >
               {transition.isPending ? 'Guardando…' : 'Confirmar'}
@@ -104,7 +113,22 @@ function TransitionDialog({
 }
 
 // ---- Panel de un dispositivo ----
-function DevicePanel({ wod, orderId }: { wod: WorkOrderDevice; orderId: string }) {
+function AuthorizationSelect({ entries, value, onChange }: {
+  entries: WorkAuthorization[]; value: string; onChange: (value: string) => void
+}) {
+  return <label className="block text-sm">
+    Autorización escrita
+    <select className="mt-1 block w-full rounded border p-2" required value={value} onChange={e => onChange(e.target.value)}>
+      <option value="">Seleccioná la autorización</option>
+      {entries.map(item => <option key={item.id} value={item.id}>
+        {item.purchaseService?.description ?? item.scopeSnapshot.description ?? item.scopeSnapshot.lines?.map(line => line.description).join(', ')}
+        {' · '}{item.acceptedByRef}
+      </option>)}
+    </select>
+  </label>
+}
+
+function DevicePanel({ wod, orderId, authorizations }: { wod: WorkOrderDevice; orderId: string; authorizations?: WorkAuthorization[] }) {
   const [showTransition, setShowTransition] = useState(false)
   const [showDiagForm, setShowDiagForm] = useState(false)
   const [showPartForm, setShowPartForm] = useState(false)
@@ -116,32 +140,42 @@ function DevicePanel({ wod, orderId }: { wod: WorkOrderDevice; orderId: string }
   const transitionPart = useTransitionPart()
   const updateHours = useUpdateHours()
   const [hours, setHours] = useState(wod.hoursWorked?.toString() ?? '')
+  const [diagAuthorization, setDiagAuthorization] = useState('')
+  const [partAuthorization, setPartAuthorization] = useState('')
+  const [operationError, setOperationError] = useState('')
+  const diagnostics = authorizations?.filter(item => item.kind === 'DIAGNOSIS')
+  const purchases = authorizations?.filter(item => item.kind === 'PURCHASE')
 
   async function submitDiag(e: React.FormEvent) {
     e.preventDefault()
-    await addDiag.mutateAsync({
+    setOperationError('')
+    const fee = Number(diagnostics?.find(item => item.id === diagAuthorization)?.scopeSnapshot.feeCRC ?? 0)
+    try { await addDiag.mutateAsync({
       orderId,
       wodId: wod.id,
       diagnosis: diagForm.diagnosis,
       findings: diagForm.findings || undefined,
-      hasCost: diagForm.hasCost,
-      diagnosticCost: diagForm.hasCost && diagForm.diagnosticCost ? Number(diagForm.diagnosticCost) : undefined,
-    })
+      hasCost: diagnostics ? fee > 0 : diagForm.hasCost,
+      diagnosticCost: diagnostics ? fee : diagForm.hasCost && diagForm.diagnosticCost ? Number(diagForm.diagnosticCost) : undefined,
+      authorizationId: diagAuthorization || undefined,
+    }) } catch (cause) { setOperationError(intakeError(cause)); return }
     setShowDiagForm(false)
     setDiagForm({ diagnosis: '', findings: '', hasCost: false, diagnosticCost: '' })
   }
 
   async function submitPart(e: React.FormEvent) {
     e.preventDefault()
-    await addPart.mutateAsync({
+    setOperationError('')
+    try { await addPart.mutateAsync({
       orderId,
       wodId: wod.id,
-      description: partForm.description,
+      description: purchases?.find(item => item.id === partAuthorization)?.purchaseService?.description ?? partForm.description,
       priceCRC: partForm.priceCRC ? Number(partForm.priceCRC) : undefined,
       purchaseLink: partForm.purchaseLink || undefined,
       estimatedArrival: partForm.estimatedArrival || undefined,
       notes: partForm.notes || undefined,
-    })
+      authorizationId: partAuthorization || undefined,
+    }) } catch (cause) { setOperationError(intakeError(cause)); return }
     setShowPartForm(false)
     setPartForm({ description: '', priceCRC: '', purchaseLink: '', estimatedArrival: '', notes: '' })
   }
@@ -187,9 +221,9 @@ function DevicePanel({ wod, orderId }: { wod: WorkOrderDevice; orderId: string }
         </div>
 
         {/* Horas trabajadas */}
-        <CertificatePanel kind="repair" sourceId={wod.id} />
+        {!authorizations && <CertificatePanel kind="repair" sourceId={wod.id} />}
 
-        <div className="flex items-center gap-2">
+        {!authorizations && <div className="flex items-center gap-2">
           <p className="text-xs font-medium text-gray-500 uppercase">Horas trabajadas</p>
           <input
             type="number"
@@ -206,13 +240,15 @@ function DevicePanel({ wod, orderId }: { wod: WorkOrderDevice; orderId: string }
             className="w-20 border rounded px-2 py-1 text-xs"
           />
           <span className="text-xs text-gray-400">(opcional)</span>
-        </div>
+        </div>}
+        {operationError && <p role="alert" className="text-sm text-red-700">{operationError}</p>}
 
         {/* Diagnosticos */}
         <div>
           <div className="flex items-center justify-between mb-1">
             <p className="text-xs font-medium text-gray-500 uppercase">Diagnóstico</p>
-            <button onClick={() => setShowDiagForm((v) => !v)} className="text-xs text-blue-600 hover:underline">
+            <button onClick={() => setShowDiagForm((v) => !v)} disabled={diagnostics?.length === 0}
+              className="text-xs text-blue-600 hover:underline disabled:opacity-50">
               + Agregar
             </button>
           </div>
@@ -233,11 +269,12 @@ function DevicePanel({ wod, orderId }: { wod: WorkOrderDevice; orderId: string }
                 rows={2}
                 className="w-full border rounded px-2 py-1 text-sm"
               />
-              <label className="flex items-center gap-2 text-sm">
+              {diagnostics ? <AuthorizationSelect entries={diagnostics} value={diagAuthorization} onChange={setDiagAuthorization} />
+                : <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={diagForm.hasCost} onChange={(e) => setDiagForm((f) => ({ ...f, hasCost: e.target.checked }))} />
                 El diagnóstico tiene costo
-              </label>
-              {diagForm.hasCost && (
+              </label>}
+              {!diagnostics && diagForm.hasCost && (
                 <input
                   type="number" min="0" step="100"
                   value={diagForm.diagnosticCost}
@@ -273,21 +310,22 @@ function DevicePanel({ wod, orderId }: { wod: WorkOrderDevice; orderId: string }
         <div>
           <div className="flex items-center justify-between mb-1">
             <p className="text-xs font-medium text-gray-500 uppercase">Repuestos</p>
-            <button onClick={() => setShowPartForm((v) => !v)} className="text-xs text-blue-600 hover:underline">
+            <button onClick={() => setShowPartForm((v) => !v)} disabled={purchases?.length === 0}
+              className="text-xs text-blue-600 hover:underline disabled:opacity-50">
               + Agregar
             </button>
           </div>
           {showPartForm && (
             <form onSubmit={submitPart} className="border rounded-md p-3 space-y-2 mb-2 bg-purple-50">
-              <input
+              {purchases ? <AuthorizationSelect entries={purchases} value={partAuthorization} onChange={setPartAuthorization} /> : <input
                 required value={partForm.description}
                 onChange={(e) => setPartForm((f) => ({ ...f, description: e.target.value }))}
                 placeholder="Descripción del repuesto *"
                 className="w-full border rounded px-2 py-1 text-sm"
-              />
+              />}
               <div className="grid grid-cols-2 gap-2">
                 <input
-                  type="number" min="0" step="100"
+                  type="number" min="0" step="0.01" required={Boolean(purchases)}
                   value={partForm.priceCRC}
                   onChange={(e) => setPartForm((f) => ({ ...f, priceCRC: e.target.value }))}
                   placeholder="Precio estimado ₡"
@@ -339,10 +377,12 @@ function DevicePanel({ wod, orderId }: { wod: WorkOrderDevice; orderId: string }
                   defaultValue=""
                   onChange={async (e) => {
                     if (!e.target.value) return
-                    await transitionPart.mutateAsync({
-                      orderId, wodId: wod.id, partId: p.id, toStatus: e.target.value as PartRequestStatus,
-                    })
-                    e.target.value = ''
+                    setOperationError('')
+                    const select = e.currentTarget
+                    try {
+                      await transitionPart.mutateAsync({ orderId, wodId: wod.id, partId: p.id, toStatus: select.value as PartRequestStatus })
+                    } catch (cause) { setOperationError(intakeError(cause)) }
+                    finally { select.value = '' }
                   }}
                   className="text-xs border rounded px-1 py-0.5"
                 >
@@ -377,7 +417,7 @@ function DevicePanel({ wod, orderId }: { wod: WorkOrderDevice; orderId: string }
       </div>
 
       {showTransition && (
-        <TransitionDialog wod={wod} orderId={orderId} onClose={() => setShowTransition(false)} />
+        <TransitionDialog wod={wod} orderId={orderId} authorizations={authorizations} onClose={() => setShowTransition(false)} />
       )}
     </div>
   )
@@ -386,12 +426,36 @@ function DevicePanel({ wod, orderId }: { wod: WorkOrderDevice; orderId: string }
 // ---- Vista principal de la orden ----
 interface Props { orderId: string }
 
+function ControlledUnit({ unit, orderId, available, handover }: { unit: WorkOrderDevice; orderId: string; available: boolean; handover: boolean }) {
+  const { data: intakes } = useIntakeRecords(orderId, unit.id, available)
+  const ready = available && Boolean(intakes?.find(record => record.stage === 'WORKSHOP')?.copyDigest)
+  const authorizations = useWorkAuthorizations(orderId, unit.id, ready)
+  const closed = unit.status === 'CLOSED' || unit.status === 'DELIVERED'
+  return <div className="space-y-3">
+    <IntakePanel orderId={orderId} unit={unit} available={available} />
+    {ready && <QualityPanel unit={unit} orderId={orderId} authorizations={authorizations.data ?? []} readOnly={closed} />}
+    {available && handover && <HandoverPanel unit={unit} orderId={orderId} authorizations={authorizations.data ?? []} />}
+    {ready && !closed && <details className="space-y-3 rounded-lg border p-3">
+      <summary className="cursor-pointer text-sm font-semibold">Diagnóstico y repuestos del equipo</summary>
+      {!authorizations.data?.some(item => item.kind === 'DIAGNOSIS' && item.current) &&
+        <AuthorizationFields orderId={orderId} unitId={unit.id} />}
+      {authorizations.isError && <p role="alert" className="text-sm text-red-700">No se pudieron consultar las autorizaciones.</p>}
+      <AuthorizationHistory orderId={orderId} unitId={unit.id}
+        entries={authorizations.data?.filter(item => item.kind === 'DIAGNOSIS') ?? []} />
+      <DevicePanel wod={unit} orderId={orderId} authorizations={authorizations.data?.filter(item => item.current) ?? []} />
+    </details>}
+  </div>
+}
+
 export default function WorkOrderDetail({ orderId }: Props) {
   const navigate = useNavigate()
   const { data: order, isLoading, isError } = useWorkOrder(orderId)
+  const { data: intakeCapability } = useIntakeCapabilities()
 
   if (isLoading) return <p className="text-sm text-gray-500 p-4">Cargando orden…</p>
   if (isError || !order) return <p className="text-sm text-red-500 p-4">Orden no encontrada.</p>
+  const controlled = order.devices.some(unit => unit.workflowVersion != null)
+  const intakeAvailable = intakeCapability?.version === 1
 
   return (
     <div className="space-y-6">
@@ -408,14 +472,14 @@ export default function WorkOrderDetail({ orderId }: Props) {
           </p>
           <p className="text-xs text-gray-400 mt-0.5">{fmt(order.createdAt)}</p>
         </div>
-        <div className="flex gap-2">
+        {(!controlled || intakeAvailable) && <div className="flex gap-2">
           <button
             onClick={() => navigate(`/cotizaciones/nueva?ordenId=${order.id}`)}
             className="text-sm px-3 py-1.5 border rounded-md hover:bg-gray-50"
           >
             + Cotización
           </button>
-        </div>
+        </div>}
       </div>
 
       {order.notes && (
@@ -447,9 +511,11 @@ export default function WorkOrderDetail({ orderId }: Props) {
         <h3 className="font-semibold text-gray-800">
           Equipos ({order.devices.length})
         </h3>
-        {order.devices.map((wod) => (
-          <DevicePanel key={wod.id} wod={wod} orderId={order.id} />
-        ))}
+        {controlled && intakeAvailable && <IntakeAppend orderId={order.id} customerId={order.customerId} />}
+        {order.devices.map(wod => wod.workflowVersion != null
+          ? <ControlledUnit key={wod.id} unit={wod} orderId={order.id} available={intakeAvailable && wod.workflowVersion === 1}
+            handover={intakeCapability?.handover === true} />
+          : <DevicePanel key={wod.id} wod={wod} orderId={order.id} />)}
       </div>
     </div>
   )

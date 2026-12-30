@@ -19,7 +19,11 @@ export default function CertificateVerificationPage() {
           <div><dt className="text-zinc-400">Código</dt><dd className="font-mono break-all mt-1">{data.number}</dd></div>
           <div><dt className="text-zinc-400">Operación</dt><dd>{data.kind === 'sale' ? 'Venta de equipo' : 'Reparación'} · {data.equipment}</dd></div>
           <div><dt className="text-zinc-400">Emisión</dt><dd>{certificateDate(data.issuedAt)}</dd></div>
-          <div><dt className="text-zinc-400">Cobertura registrada</dt><dd>{certificateDate(data.startsAt)} a {certificateDate(data.expiresAt)}</dd></div>
+          {data.coverages?.length ? <div><dt className="text-zinc-400">Coberturas registradas</dt>
+            <dd><ul className="space-y-2">{data.coverages.map((item, index) => <li key={index}>
+              {item.policy} · {CERTIFICATE_STATES[item.state]}<br />{certificateDate(item.startsAt)} a {certificateDate(item.expiresAt)}
+            </li>)}</ul></dd>
+          </div> : <div><dt className="text-zinc-400">Cobertura registrada</dt><dd>{certificateDate(data.startsAt)} a {certificateDate(data.expiresAt)}</dd></div>}
         </dl>
         {data.state === 'REVOKED' && <p className="text-sm text-zinc-300">La emisión de este documento está anulada. Consultá al negocio sobre su garantía.</p>}
       </section>}

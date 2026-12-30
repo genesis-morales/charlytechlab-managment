@@ -5,7 +5,10 @@ import { Prisma } from '@prisma/client'
 import { prisma } from './db'
 import { AppError, errorCode } from './errors'
 
-export async function serializable<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export async function serializable<T>(
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  retryConflict?: (error: unknown) => boolean,
+): Promise<T> {
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       return await prisma.$transaction(work, {
@@ -14,7 +17,7 @@ export async function serializable<T>(work: (tx: Prisma.TransactionClient) => Pr
         timeout: 10000,
       })
     } catch (error) {
-      if (errorCode(error) !== 'P2034') throw error
+      if (errorCode(error) !== 'P2034' && !retryConflict?.(error)) throw error
       if (attempt === 3) throw new AppError(409, 'Otra operación modificó los datos. Intenta nuevamente con la misma clave de operación')
       await setTimeout(20 * (attempt + 1) + Math.floor(Math.random() * 20))
     }
@@ -52,7 +55,11 @@ export async function replayOperation<T>(req: FastifyRequest): Promise<{ found: 
 }
 
 // Business writes, their audit entry and the retry receipt share the same commit.
-export async function runOperation<T>(req: FastifyRequest, work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export async function runOperation<T>(
+  req: FastifyRequest,
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  retryConflict?: (error: unknown) => boolean,
+): Promise<T> {
   const { userId, key, requestHash } = operationIdentity(req)
   const execute = () => serializable(async (tx) => {
     const previous = await tx.idempotencyRecord.findUnique({ where: { userId_key: { userId, key } } })
@@ -75,7 +82,7 @@ export async function runOperation<T>(req: FastifyRequest, work: (tx: Prisma.Tra
       userId, key, requestHash, response: response === null ? Prisma.JsonNull : response,
     } })
     return response as T
-  })
+  }, retryConflict)
   try {
     return await execute()
   } catch (error) {

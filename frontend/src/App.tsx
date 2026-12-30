@@ -8,6 +8,7 @@ import DashboardPage from './pages/dashboard/DashboardPage'
 import CustomersPage from './pages/customers/CustomersPage'
 import WorkOrdersPage from './pages/workorders/WorkOrdersPage'
 import QuotesPage from './pages/quotes/QuotesPage'
+import CommercialCatalogPage from './pages/commercial/CommercialCatalogPage'
 import InventoryPage from './pages/inventory/InventoryPage'
 import FinancialPage from './pages/financial/FinancialPage'
 import ImportsPage from './pages/imports/ImportsPage'
@@ -54,6 +55,7 @@ export default function App() {
         <Route path="/clientes/*" element={<CustomersPage />} />
         <Route path="/ordenes/*" element={<WorkOrdersPage />} />
         <Route path="/cotizaciones/*" element={<QuotesPage />} />
+        <Route path="/servicios-y-tarifas" element={<CommercialCatalogPage />} />
         <Route path="/inventario/*" element={<InventoryPage />} />
         <Route path="/financiero/*" element={<FinancialPage />} />
         <Route path="/importaciones/*" element={<ImportsPage />} />

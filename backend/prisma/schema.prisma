@@ -149,6 +149,17 @@ model User {
   name         String
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+  intakeRecords IntakeRecord[]
+  privateEvidence PrivateEvidence[]
+  issuedQuotes QuoteVersion[]
+  authorizations WorkAuthorization[]
+  authorizationRevocations AuthorizationRevocation[]
+  publishedQualityTemplates QualityTemplateVersion[]
+  finalizedQualityRuns QualityRun[]
+  reconciledIncome IncomeReconciliation[]
+  paymentAllocations PaymentAllocation[]
+  incomeReversals IncomeReversal[]
+  handovers UnitHandover[]
 }
 
 model Customer {
@@ -234,6 +245,9 @@ model WorkOrder {
 
   devices WorkOrderDevice[]
   quotes  Quote[]
+  issuedUnits QuoteVersionUnit[]
+
+  @@unique([id, customerId])
 }
 
 // Un WorkOrder agrupa N dispositivos; cada dispositivo tiene su propio estado (A1)
@@ -248,11 +262,115 @@ model WorkOrderDevice {
   hoursWorked Decimal?              @db.Decimal(6, 2) // opcional (A4)
   createdAt   DateTime              @default(now())
   updatedAt   DateTime              @updatedAt
+  workflowVersion Int?
+  repairScope WorkOrderRepairScope?
 
   history      WorkOrderStatusHistory[]
   diagnoses    Diagnosis[]
   partRequests PartRequest[]
   warranty     Warranty?
+  intakes      IntakeRecord[]
+  privateEvidence PrivateEvidence[]
+  issuedUnits QuoteVersionUnit[]
+  quoteItems QuoteItem[]
+  authorizations WorkAuthorization[]
+  qualityRuns QualityRun[]
+  handover UnitHandover?
+
+  @@unique([id, workOrderId])
+  @@index([deviceId])
+}
+
+enum IntakeStage {
+  PICKUP
+  WORKSHOP
+}
+
+enum IntakePhotoView {
+  TOP
+  BASE
+  DISPLAY
+  KEYBOARD
+  LEFT_SIDE
+  RIGHT_SIDE
+  SERIAL
+  DAMAGE
+  INTERNAL_FINDING
+  OTHER
+}
+
+enum EvidencePurpose {
+  INTAKE
+  QUALITY
+  HANDOVER
+}
+
+enum EvidenceState {
+  PENDING
+  AVAILABLE
+  REMOVED
+}
+
+model IntakeRecord {
+  id                  String          @id @default(cuid())
+  workOrderDeviceId   String
+  unit                WorkOrderDevice @relation(fields: [workOrderDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  stage               IntakeStage
+  revision            Int
+  observedAt          DateTime
+  updatedAt           DateTime        @updatedAt
+  recordedById        String
+  recordedBy          User            @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customerSnapshot    Json
+  equipmentSnapshot   Json
+  problemReported     String
+  observations        Json
+  accessories         Json
+  correctionReason    String?
+  finalizedAt         DateTime?
+  copyHtml            String?
+  copyDigest          String?
+  copyTemplateVersion String?
+  evidence            IntakeEvidence[]
+
+  @@unique([id, workOrderDeviceId])
+  @@unique([workOrderDeviceId, stage, revision])
+}
+
+model PrivateEvidence {
+  id                String          @id @default(cuid())
+  workOrderDeviceId String
+  unit              WorkOrderDevice @relation(fields: [workOrderDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  purpose           EvidencePurpose
+  storageKey        String          @unique
+  contentDigest     String
+  mediaType         String
+  byteLength        Int
+  state             EvidenceState
+  uploadedById      String
+  uploadedBy        User            @relation(fields: [uploadedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt         DateTime        @default(now())
+  availableAt       DateTime?
+  removedAt         DateTime?
+  intakes           IntakeEvidence[]
+
+  @@unique([id, workOrderDeviceId])
+  @@index([workOrderDeviceId, purpose, state])
+  qualityChecks QualityRunCheck[]
+  handovers UnitHandover[]
+}
+
+model IntakeEvidence {
+  intakeId          String
+  evidenceId        String
+  workOrderDeviceId String
+  view              IntakePhotoView
+  intake            IntakeRecord    @relation(fields: [intakeId, workOrderDeviceId], references: [id, workOrderDeviceId], onDelete: Restrict, onUpdate: Restrict)
+  evidence          PrivateEvidence @relation(fields: [evidenceId, workOrderDeviceId], references: [id, workOrderDeviceId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([intakeId, evidenceId])
+  @@index([evidenceId, workOrderDeviceId])
+  @@index([intakeId, view])
 }
 
 model WorkOrderStatusHistory {
@@ -277,6 +395,8 @@ model Diagnosis {
   notes             String?
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
+  authorizationId   String?
+  authorization     WorkAuthorization? @relation(fields: [authorizationId, workOrderDeviceId], references: [id, workOrderDeviceId], onDelete: Restrict, onUpdate: Restrict)
 }
 
 // Varios repuestos por dispositivo con estados independientes (A5)
@@ -299,6 +419,8 @@ model PartRequest {
   updatedAt         DateTime          @updatedAt
 
   statusHistory PartRequestStatusHistory[]
+  authorizationId String?
+  authorization WorkAuthorization? @relation(fields: [authorizationId, workOrderDeviceId], references: [id, workOrderDeviceId], onDelete: Restrict, onUpdate: Restrict)
 }
 
 model PartRequestStatusHistory {
@@ -330,10 +452,20 @@ model Quote {
   total         Decimal     @db.Decimal(12, 2) @default(0)
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
+  workflowVersion Int?
+  commercialDraft Json?
+  commercialSummary Json?
 
   items    QuoteItem[]
+  scopedItems QuoteItem[] @relation("QuoteItemScope")
   payments Payment[]
   versions QuoteVersion[]
+  issuedUnits QuoteVersionUnit[]
+  incomeReconciliations IncomeReconciliation[]
+
+  @@unique([id, workOrderId, customerId])
+  @@unique([id, workOrderId])
+  @@unique([id, customerId])
 }
 
 model QuoteVersion {
@@ -343,6 +475,19 @@ model QuoteVersion {
   version   Int
   snapshot  Json
   createdAt DateTime @default(now())
+  issuedAt DateTime?
+  sealedAt DateTime?
+  issuedById String?
+  issuedBy User? @relation(fields: [issuedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  acceptThrough DateTime?
+  documentHtml String?
+  documentDigest String?
+  templateVersion String?
+  commercialAudit Json?
+  units QuoteVersionUnit[]
+  scopedPayments Payment[]
+
+  @@unique([id, quoteId])
 }
 
 model QuoteItem {
@@ -358,6 +503,275 @@ model QuoteItem {
   inventoryItem   InventoryItem?  @relation(fields: [inventoryItemId], references: [id])
   notes           String?
   position        Int             @default(0)
+  workOrderId     String?
+  workOrderDeviceId String?
+  qualityServiceCode String?
+  procurementMode ProcurementMode?
+  importCostsCRC Decimal? @db.Decimal(12, 2)
+  warrantyPolicy ServiceWarrantyPolicy?
+  commercial Json?
+  initialTemplateId String?
+  finalTemplateId String?
+  initialTemplate QualityTemplateVersion? @relation("DraftInitialChecklist", fields: [initialTemplateId], references: [id], onDelete: Restrict)
+  finalTemplate QualityTemplateVersion? @relation("DraftFinalChecklist", fields: [finalTemplateId], references: [id], onDelete: Restrict)
+  unit WorkOrderDevice? @relation(fields: [workOrderDeviceId, workOrderId], references: [id, workOrderId], onDelete: Restrict, onUpdate: Restrict)
+  quoteScope Quote? @relation("QuoteItemScope", fields: [quoteId, workOrderId], references: [id, workOrderId], onDelete: Restrict, onUpdate: Restrict, map: "QuoteItem_quote_and_order_fkey")
+}
+
+model QuoteVersionUnit {
+  id String @id @default(cuid())
+  quoteVersionId String
+  quoteId String
+  workOrderId String
+  customerId String
+  workOrderDeviceId String
+  totalCRC Decimal @db.Decimal(12, 2)
+  version QuoteVersion @relation(fields: [quoteVersionId, quoteId], references: [id, quoteId], onDelete: Restrict, onUpdate: Restrict)
+  quote Quote @relation(fields: [quoteId, workOrderId, customerId], references: [id, workOrderId, customerId], onDelete: Restrict, onUpdate: Restrict)
+  order WorkOrder @relation(fields: [workOrderId, customerId], references: [id, customerId], onDelete: Restrict, onUpdate: Restrict)
+  unit WorkOrderDevice @relation(fields: [workOrderDeviceId, workOrderId], references: [id, workOrderId], onDelete: Restrict, onUpdate: Restrict)
+  services QuoteVersionService[]
+  authorizations WorkAuthorization[]
+  paymentAllocations PaymentAllocation[]
+  handovers UnitHandover[]
+
+  @@unique([quoteVersionId, workOrderDeviceId])
+  @@unique([id, workOrderDeviceId])
+  @@unique([id, quoteId])
+  @@unique([id, quoteVersionId, quoteId])
+  @@index([workOrderDeviceId])
+}
+
+model QuoteVersionService {
+  id String @id @default(cuid())
+  quoteVersionUnitId String
+  obligation QuoteVersionUnit @relation(fields: [quoteVersionUnitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  position Int
+  description String
+  itemType String
+  quantity Decimal @db.Decimal(10, 2)
+  unitPrice Decimal @db.Decimal(12, 2)
+  subtotal Decimal @db.Decimal(12, 2)
+  notes String?
+  inventoryItemRef String?
+  qualityServiceCode String?
+  procurementMode ProcurementMode?
+  importCostsCRC Decimal? @db.Decimal(12, 2)
+  advanceAllocations PaymentAllocation[]
+  warrantyPolicy ServiceWarrantyPolicy?
+  commercial Json?
+  initialTemplateId String?
+  finalTemplateId String?
+  initialTemplate QualityTemplateVersion? @relation("IssuedInitialChecklist", fields: [initialTemplateId], references: [id], onDelete: Restrict)
+  finalTemplate QualityTemplateVersion? @relation("IssuedFinalChecklist", fields: [finalTemplateId], references: [id], onDelete: Restrict)
+  performedServices HandoverPerformedService[]
+  purchaseAuthorizations WorkAuthorization[]
+
+  @@unique([quoteVersionUnitId, position])
+  @@unique([id, quoteVersionUnitId])
+}
+
+enum WorkAuthorizationKind {
+  DIAGNOSIS
+  PURCHASE
+  INTERVENTION
+}
+
+enum WrittenAuthorizationChannel {
+  WHATSAPP
+  EMAIL
+  SIGNED
+}
+
+model WorkAuthorization {
+  id String @id @default(cuid())
+  workOrderDeviceId String
+  unit WorkOrderDevice @relation(fields: [workOrderDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  kind WorkAuthorizationKind
+  quoteVersionUnitId String?
+  obligation QuoteVersionUnit? @relation(fields: [quoteVersionUnitId, workOrderDeviceId], references: [id, workOrderDeviceId], onDelete: Restrict, onUpdate: Restrict)
+  purchaseServiceId String?
+  purchaseService QuoteVersionService? @relation(fields: [purchaseServiceId, quoteVersionUnitId], references: [id, quoteVersionUnitId], onDelete: Restrict, onUpdate: Restrict)
+  acceptedAt DateTime
+  recordedAt DateTime @default(now())
+  recordedById String
+  recordedBy User @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  channel WrittenAuthorizationChannel
+  acceptedByRef String
+  evidenceReference String
+  writtenText String
+  evidenceDigest String
+  scopeSnapshot Json
+  revocation AuthorizationRevocation?
+  diagnoses Diagnosis[]
+  parts PartRequest[]
+  qualityRuns QualityRun[]
+  repairScopes WorkOrderRepairScope[]
+  handovers UnitHandover[]
+
+  @@unique([id, workOrderDeviceId])
+  @@unique([id, workOrderDeviceId, quoteVersionUnitId])
+  @@index([workOrderDeviceId, kind])
+}
+
+model AuthorizationRevocation {
+  authorizationId String @id
+  authorization WorkAuthorization @relation(fields: [authorizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recordedById String
+  recordedBy User @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reason String
+  recordedAt DateTime @default(now())
+}
+
+model WorkOrderRepairScope {
+  workOrderDeviceId String @id
+  unit WorkOrderDevice @relation(fields: [workOrderDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  authorizationId String
+  authorization WorkAuthorization @relation(fields: [authorizationId, workOrderDeviceId], references: [id, workOrderDeviceId], onDelete: Restrict, onUpdate: Restrict)
+}
+
+enum QualityStage {
+  INITIAL
+  FINAL
+}
+
+enum QualityOutcome {
+  PENDING
+  PASSED
+  FAILED
+  NOT_APPLICABLE
+}
+
+model QualityTemplateVersion {
+  id String @id @default(cuid())
+  serviceCode String
+  deviceType String
+  stage QualityStage
+  version Int
+  approvalReference String
+  publishedAt DateTime?
+  publishedById String
+  publishedBy User @relation(fields: [publishedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  items QualityTemplateItem[]
+  draftInitial QuoteItem[] @relation("DraftInitialChecklist")
+  draftFinal QuoteItem[] @relation("DraftFinalChecklist")
+  issuedInitial QuoteVersionService[] @relation("IssuedInitialChecklist")
+  issuedFinal QuoteVersionService[] @relation("IssuedFinalChecklist")
+
+  @@unique([serviceCode, deviceType, stage, version])
+}
+
+enum CommercialKind {
+  SERVICE
+  PACKAGE
+}
+
+enum CommercialCategory {
+  MAINTENANCE
+  SOFTWARE
+  HARDWARE
+  DIAGNOSIS
+}
+
+model CommercialOffering {
+  id String @id @default(cuid())
+  code String @unique
+  kind CommercialKind
+  active Boolean @default(true)
+  revisions CommercialRevision[]
+  packages CommercialPackageMember[]
+}
+
+model CommercialRevision {
+  id String @id @default(cuid())
+  offeringId String
+  offering CommercialOffering @relation(fields: [offeringId], references: [id], onDelete: Restrict)
+  version Int
+  name String
+  category CommercialCategory?
+  priceCRC Decimal @db.Decimal(12, 2)
+  details Json
+  createdAt DateTime @default(now())
+  sealedAt DateTime?
+  members CommercialPackageMember[]
+
+  @@unique([offeringId, version])
+}
+
+model CommercialPackageMember {
+  revisionId String
+  revision CommercialRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict)
+  serviceId String
+  service CommercialOffering @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  position Int
+
+  @@id([revisionId, serviceId])
+  @@unique([revisionId, position])
+}
+
+model QualityTemplateItem {
+  id String @id @default(cuid())
+  templateVersionId String
+  templateVersion QualityTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  code String
+  label String
+  required Boolean
+  criteria Json
+  sources QualityCheckSource[]
+
+  @@unique([templateVersionId, code])
+}
+
+model QualityRun {
+  id String @id @default(cuid())
+  workOrderDeviceId String
+  unit WorkOrderDevice @relation(fields: [workOrderDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  authorizationId String
+  authorization WorkAuthorization @relation(fields: [authorizationId, workOrderDeviceId], references: [id, workOrderDeviceId], onDelete: Restrict, onUpdate: Restrict)
+  stage QualityStage
+  revision Int
+  scopeDigest String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  finalizedAt DateTime?
+  finalizedById String?
+  finalizedBy User? @relation(fields: [finalizedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  checks QualityRunCheck[]
+  handovers UnitHandover[]
+
+  @@unique([workOrderDeviceId, stage, revision])
+  @@unique([id, workOrderDeviceId])
+  @@unique([id, workOrderDeviceId, authorizationId])
+}
+
+model QualityRunCheck {
+  id String @id @default(cuid())
+  runId String
+  workOrderDeviceId String
+  run QualityRun @relation(fields: [runId, workOrderDeviceId], references: [id, workOrderDeviceId], onDelete: Restrict, onUpdate: Restrict)
+  checkKey String
+  label String
+  criteriaSnapshot Json
+  required Boolean
+  outcome QualityOutcome @default(PENDING)
+  measurement Json?
+  notes String?
+  notApplicableReason String?
+  evidenceId String? @unique
+  evidence PrivateEvidence? @relation(fields: [evidenceId, workOrderDeviceId], references: [id, workOrderDeviceId], onDelete: Restrict, onUpdate: Restrict)
+  sources QualityCheckSource[]
+
+  @@unique([runId, checkKey])
+}
+
+model QualityCheckSource {
+  checkId String
+  templateItemId String
+  check QualityRunCheck @relation(fields: [checkId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  templateItem QualityTemplateItem @relation(fields: [templateItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([checkId, templateItemId])
+  @@index([templateItemId])
 }
 
 model Payment {
@@ -375,6 +789,14 @@ model Payment {
   transactionId String?       @unique
   transaction   FinancialTransaction? @relation(fields: [transactionId], references: [id])
   createdAt     DateTime      @default(now())
+  quoteVersionId String?
+  quoteVersion QuoteVersion? @relation(fields: [quoteVersionId, quoteId], references: [id, quoteId], onDelete: Restrict, onUpdate: Restrict)
+  reconciliationId String?
+  reconciliation IncomeReconciliation? @relation(fields: [reconciliationId, transactionId, quoteId], references: [id, transactionId, quoteId], onDelete: Restrict, onUpdate: Restrict)
+  allocations PaymentAllocation[]
+
+  @@unique([reconciliationId, transactionId, quoteId])
+  @@unique([id, quoteId, reconciliationId, quoteVersionId])
 }
 
 // ---- FINANCIERO ----
@@ -436,8 +858,84 @@ model FinancialTransaction {
   transferDirection TransferDirection?
 
   payment Payment?
+  incomeReconciliations IncomeReconciliation[]
 
   @@unique([transferId, transferDirection])
+  @@unique([id, accountId])
+}
+
+enum ProcurementMode {
+  STOCK
+  NATIONAL
+  IMPORTED
+}
+
+enum AllocationPurpose {
+  UNIT_BALANCE
+  PART_ADVANCE
+}
+
+model IncomeReconciliation {
+  id String @id @default(cuid())
+  transactionId String @unique
+  accountId String
+  transaction FinancialTransaction @relation(fields: [transactionId, accountId], references: [id, accountId], onDelete: Restrict, onUpdate: Restrict)
+  quoteId String
+  customerId String
+  quote Quote @relation(fields: [quoteId, customerId], references: [id, customerId], onDelete: Restrict, onUpdate: Restrict)
+  method PaymentMethod
+  bankMovementKey String?
+  cashFolio String? @unique
+  amountCRC Decimal @db.Decimal(12, 2)
+  occurredAt DateTime
+  originEvidenceRef String
+  originEvidenceText String
+  originEvidenceDigest String
+  obligationEvidenceRef String
+  obligationEvidenceText String
+  obligationEvidenceDigest String
+  verifiedAt DateTime @default(now())
+  verifiedById String
+  verifiedBy User @relation(fields: [verifiedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payment Payment?
+  reversal IncomeReversal?
+
+  @@unique([accountId, bankMovementKey])
+  @@unique([id, transactionId, quoteId])
+  @@index([quoteId])
+}
+
+model PaymentAllocation {
+  id String @id @default(cuid())
+  paymentId String
+  quoteId String
+  reconciliationId String
+  quoteVersionId String
+  quoteVersionUnitId String
+  payment Payment @relation(fields: [paymentId, quoteId, reconciliationId, quoteVersionId], references: [id, quoteId, reconciliationId, quoteVersionId], onDelete: Restrict, onUpdate: Restrict)
+  obligation QuoteVersionUnit @relation(fields: [quoteVersionUnitId, quoteVersionId, quoteId], references: [id, quoteVersionId, quoteId], onDelete: Restrict, onUpdate: Restrict)
+  purpose AllocationPurpose
+  partServiceId String?
+  partService QuoteVersionService? @relation(fields: [partServiceId, quoteVersionUnitId], references: [id, quoteVersionUnitId], onDelete: Restrict, onUpdate: Restrict)
+  amountCRC Decimal @db.Decimal(12, 2)
+  appliedAt DateTime @default(now())
+  appliedById String
+  appliedBy User @relation(fields: [appliedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  handoverLinks HandoverAllocation[]
+
+  @@unique([id, quoteVersionUnitId])
+  @@index([paymentId])
+  @@index([quoteVersionUnitId, partServiceId])
+}
+
+model IncomeReversal {
+  reconciliationId String @id
+  reconciliation IncomeReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reference String
+  reason String
+  reversedAt DateTime @default(now())
+  reversedById String
+  reversedBy User @relation(fields: [reversedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
 }
 
 model OwnerLoan {
@@ -669,9 +1167,102 @@ model Warranty {
   terms      String?
   isActive   Boolean   @default(true)
   createdAt  DateTime  @default(now())
+  handoverId String?
+  handover UnitHandover? @relation(fields: [handoverId, workOrderDeviceId], references: [id, workOrderDeviceId], onDelete: Restrict, onUpdate: Restrict)
+  coverages WarrantyCoverage[]
 
   claims WarrantyClaim[]
   certificates WarrantyCertificate[]
+
+  @@unique([handoverId, workOrderDeviceId])
+  @@unique([id, handoverId])
+}
+
+enum HandoverKind {
+  REPAIRED
+  RETURNED
+}
+
+enum ServiceWarrantyPolicy {
+  HARDWARE_MAINTENANCE
+  SOFTWARE_AFFINE
+}
+
+model UnitHandover {
+  id String @id @default(cuid())
+  workOrderDeviceId String @unique
+  unit WorkOrderDevice @relation(fields: [workOrderDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  kind HandoverKind
+  quoteVersionUnitId String?
+  obligation QuoteVersionUnit? @relation(fields: [quoteVersionUnitId, workOrderDeviceId], references: [id, workOrderDeviceId], onDelete: Restrict, onUpdate: Restrict)
+  authorizationId String?
+  authorization WorkAuthorization? @relation(fields: [authorizationId, workOrderDeviceId, quoteVersionUnitId], references: [id, workOrderDeviceId, quoteVersionUnitId], onDelete: Restrict, onUpdate: Restrict)
+  qualityRunId String?
+  finalQuality QualityRun? @relation(fields: [qualityRunId, workOrderDeviceId, authorizationId], references: [id, workOrderDeviceId, authorizationId], onDelete: Restrict, onUpdate: Restrict)
+  evidenceId String? @unique
+  evidence PrivateEvidence? @relation(fields: [evidenceId, workOrderDeviceId], references: [id, workOrderDeviceId], onDelete: Restrict, onUpdate: Restrict)
+  evidenceChannel WrittenAuthorizationChannel
+  evidenceReference String
+  evidenceText String
+  evidenceDigest String
+  handedOverAt DateTime
+  recordedAt DateTime @default(now())
+  sealedAt DateTime?
+  recordedById String
+  recordedBy User @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recipientRef String
+  custodySnapshot Json
+  returnReason String?
+  coverageReviewRequired Boolean @default(false)
+  obligationTotalAtCloseCRC Decimal? @db.Decimal(12, 2)
+  verifiedPaidAtCloseCRC Decimal? @db.Decimal(12, 2)
+  documentHtml String?
+  documentDigest String?
+  allocations HandoverAllocation[]
+  warranty Warranty[]
+  performedServices HandoverPerformedService[]
+
+  @@unique([id, workOrderDeviceId])
+  @@unique([id, quoteVersionUnitId])
+}
+
+model HandoverAllocation {
+  handoverId String
+  allocationId String @unique
+  quoteVersionUnitId String
+  handover UnitHandover @relation(fields: [handoverId, quoteVersionUnitId], references: [id, quoteVersionUnitId], onDelete: Restrict, onUpdate: Restrict)
+  allocation PaymentAllocation @relation(fields: [allocationId, quoteVersionUnitId], references: [id, quoteVersionUnitId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([handoverId, allocationId])
+}
+
+model HandoverPerformedService {
+  handoverId String
+  quoteVersionUnitId String
+  quoteVersionServiceId String
+  handover UnitHandover @relation(fields: [handoverId, quoteVersionUnitId], references: [id, quoteVersionUnitId], onDelete: Restrict, onUpdate: Restrict)
+  service QuoteVersionService @relation(fields: [quoteVersionServiceId, quoteVersionUnitId], references: [id, quoteVersionUnitId], onDelete: Restrict, onUpdate: Restrict)
+  performedAt DateTime
+  workSummary String
+  coverages WarrantyCoverage[]
+
+  @@id([handoverId, quoteVersionUnitId, quoteVersionServiceId])
+}
+
+model WarrantyCoverage {
+  id String @id @default(cuid())
+  warrantyId String
+  handoverId String
+  quoteVersionUnitId String
+  quoteVersionServiceId String
+  warranty Warranty @relation(fields: [warrantyId, handoverId], references: [id, handoverId], onDelete: Restrict, onUpdate: Restrict)
+  performedService HandoverPerformedService @relation(fields: [handoverId, quoteVersionUnitId, quoteVersionServiceId], references: [handoverId, quoteVersionUnitId, quoteVersionServiceId], onDelete: Restrict, onUpdate: Restrict)
+  policy ServiceWarrantyPolicy
+  startsAt DateTime
+  expiresAt DateTime
+  policySnapshot Json
+
+  @@unique([warrantyId, quoteVersionServiceId])
 }
 
 // Issued content is immutable; corrections revoke and create another version.

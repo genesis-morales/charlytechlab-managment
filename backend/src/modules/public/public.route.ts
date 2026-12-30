@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { ProductStatus } from '@prisma/client'
+import { Prisma, ProductStatus } from '@prisma/client'
 import { prisma } from '../../lib/db'
 import { AppError } from '../../lib/errors'
 import { pagination } from '../../lib/validation'
@@ -8,6 +8,38 @@ import { pagination } from '../../lib/validation'
 const catalogQuery = pagination.extend({
   status: z.enum([ProductStatus.AVAILABLE, ProductStatus.COMING_SOON]).optional(),
 })
+
+const publicProductFields = {
+  id: true,
+  title: true,
+  description: true,
+  askingPriceCRC: true,
+  status: true,
+  displaySpecs: true,
+  publishedAt: true,
+} satisfies Prisma.ProductSelect
+
+function publishedProducts(status?: typeof ProductStatus.AVAILABLE | typeof ProductStatus.COMING_SOON): Prisma.ProductWhereInput {
+  return {
+    status: status ?? { in: [ProductStatus.AVAILABLE, ProductStatus.COMING_SOON] },
+    publishedAt: { lte: new Date() },
+  }
+}
+
+const publicSpecNames = new Set([
+  'marca', 'modelo', 'procesador', 'cpu', 'ram', 'memoria', 'almacenamiento', 'ssd', 'disco',
+  'pantalla', 'resolucion', 'graficos', 'gpu', 'sistema operativo', 'conectividad',
+])
+
+function publicSpecs(specs: Prisma.JsonValue): Record<string, string> | null {
+  if (specs === null || typeof specs !== 'object' || Array.isArray(specs)) return null
+  const entries = Object.entries(specs).filter((entry): entry is [string, string] => {
+    const [name, value] = entry
+    const normalizedName = name.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+    return publicSpecNames.has(normalizedName) && typeof value === 'string' && value.length <= 160
+  })
+  return entries.length ? Object.fromEntries(entries) : null
+}
 
 const inquirySchema = z.object({
   name: z.string().trim().min(1).max(200),
@@ -24,7 +56,7 @@ export async function publicRoutes(app: FastifyInstance) {
     if (!query.success) throw new AppError(400, 'Los filtros del catálogo no son válidos')
     const { page, limit, status } = query.data
     const skip = (page - 1) * limit
-    const where = { status: status ?? { in: [ProductStatus.AVAILABLE, ProductStatus.COMING_SOON] } }
+    const where = publishedProducts(status)
 
     const [total, products] = await Promise.all([
       prisma.product.count({
@@ -36,36 +68,24 @@ export async function publicRoutes(app: FastifyInstance) {
         skip,
         take: limit,
         select: {
-          id: true,
-          title: true,
-          description: true,
-          askingPriceCRC: true,
-          status: true,
-          displaySpecs: true,
-          publishedAt: true,
+          ...publicProductFields,
           photos: { orderBy: { position: 'asc' }, take: 1, select: { url: true, position: true } },
         },
       }),
     ])
 
     return {
-      data: products,
+      data: products.map(product => ({ ...product, displaySpecs: publicSpecs(product.displaySpecs) })),
       meta: { total, page, limit, pages: Math.ceil(total / limit) },
     }
   })
 
   // GET /api/public/products/:id
   app.get<{ Params: { id: string } }>('/products/:id', async (req, reply) => {
-    const product = await prisma.product.findUnique({
-      where: { id: req.params.id },
+    const product = await prisma.product.findFirst({
+      where: { id: req.params.id, ...publishedProducts() },
       select: {
-        id: true,
-        title: true,
-        description: true,
-        askingPriceCRC: true,
-        status: true,
-        displaySpecs: true,
-        publishedAt: true,
+        ...publicProductFields,
         photos: { orderBy: { position: 'asc' }, select: { url: true, position: true } },
         device: {
           select: { brand: true, model: true, deviceType: true, processor: true, ram: true, storage: true },
@@ -73,8 +93,7 @@ export async function publicRoutes(app: FastifyInstance) {
       },
     })
     if (!product) return reply.code(404).send({ error: 'Producto no encontrado' })
-    if (product.status !== 'AVAILABLE' && product.status !== 'COMING_SOON') return reply.code(404).send({ error: 'Producto no disponible' })
-    return product
+    return { ...product, displaySpecs: publicSpecs(product.displaySpecs) }
   })
 
   // POST /api/public/inquiries
@@ -82,7 +101,7 @@ export async function publicRoutes(app: FastifyInstance) {
     const body = inquirySchema.safeParse(req.body)
     if (!body.success) return reply.code(400).send({ error: body.error.flatten() })
     if (body.data.productId && !await prisma.product.findFirst({
-      where: { id: body.data.productId, status: { in: ['AVAILABLE', 'COMING_SOON'] } }, select: { id: true },
+      where: { id: body.data.productId, ...publishedProducts() }, select: { id: true },
     })) throw new AppError(404, 'Producto no disponible')
 
     const inquiry = await prisma.publicInquiry.create({

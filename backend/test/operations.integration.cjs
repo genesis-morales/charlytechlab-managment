@@ -14,6 +14,7 @@ process.env.DIRECT_URL = process.env.TEST_DATABASE_URL
 process.env.NODE_ENV = 'test'
 const { createApp } = require('../dist/app.js')
 const { prisma } = require('../dist/lib/db.js')
+const { operationIdentity } = require('../dist/lib/operation.js')
 
 test('operations preserve data under concurrency, retries and database failures', async (t) => {
   const app = await createApp()
@@ -27,10 +28,23 @@ test('operations preserve data under concurrency, retries and database failures'
   })
   const account = async (balance = 0) => prisma.financialAccount.create({ data: { name: 'Test account', balance } })
   const item = async (quantity) => prisma.inventoryItem.create({ data: { name: 'Test stock', category: 'SPARE_PART', quantity } })
-  const quote = async (total) => prisma.quote.create({ data: { number: randomUUID(), total, status: 'APPROVED' } })
+  const quote = async (total) => prisma.quote.create({
+    data: { number: randomUUID(), total, status: 'APPROVED', approvedBy: 'Test customer', approvedAt: new Date() },
+  })
   const product = async () => {
     const device = await prisma.device.create({ data: { ownerType: 'OWN', deviceType: 'laptop', ownStatus: 'LISTED', notes: 'private device notes', serialNumber: 'private serial' } })
-    return prisma.product.create({ data: { deviceId: device.id, title: 'Test product', askingPriceCRC: 100, costCRC: 20, status: 'AVAILABLE' } })
+    return prisma.product.create({
+      data: { deviceId: device.id, title: 'Test product', askingPriceCRC: 100, costCRC: 20, status: 'AVAILABLE', publishedAt: new Date() },
+    })
+  }
+  const workOrderPayload = async () => {
+    const customer = await prisma.customer.create({ data: { name: 'Workshop test', phone: '00000000' } })
+    return { customerId: customer.id, devices: [{ deviceType: 'laptop', problem: 'Test reported issue' }] }
+  }
+  const createOrder = async () => {
+    const response = await request('POST', '/workorders', await workOrderPayload())
+    assert.equal(response.statusCode, 201, response.body)
+    return response.json()
   }
 
   await t.test('all administrative modules reject missing JWTs', async () => {
@@ -77,14 +91,188 @@ test('operations preserve data under concurrency, retries and database failures'
     const q = await quote(100)
     const payment = await request('POST', `/quotes/${q.id}/payments`, { amount: 100, method: 'CASH' })
     assert.equal(payment.statusCode, 201)
+    assert.equal(payment.json().fundsVerified, false)
+    assert.equal((await prisma.quote.findUnique({ where: { id: q.id } })).status, 'APPROVED')
     const results = await Promise.all([request('POST', `/quotes/${q.id}/payments/${payment.json().id}/void`, { reason: 'Test reversal' }), request('POST', `/quotes/${q.id}/payments/${payment.json().id}/void`, { reason: 'Test reversal' })])
     assert.equal(results.filter((r) => r.statusCode === 200).length, 1)
-    assert.equal((await prisma.quote.findUnique({ where: { id: q.id } })).status, 'APPROVED')
+    const retained = await prisma.quote.findUnique({ where: { id: q.id } })
+    assert.equal(retained.status, 'APPROVED')
+    assert.equal(retained.approvedBy, q.approvedBy)
+    assert.deepEqual(retained.approvedAt, q.approvedAt)
+    const retriedKey = randomUUID()
+    const next = await request('POST', `/quotes/${q.id}/payments`, { amount: 50, method: 'CASH' })
+    assert.equal(next.statusCode, 201)
+    const voidEndpoint = `/quotes/${q.id}/payments/${next.json().id}/void`
+    const reversal = { reason: 'Reintento de anulación' }
+    const repeats = await Promise.all([1, 2].map(() => request('POST', voidEndpoint, reversal, retriedKey)))
+    assert.ok(repeats.every(result => result.statusCode === 200), repeats.map(result => result.body).join(' | '))
+    assert.deepEqual(repeats[0].json(), repeats[1].json())
+    assert.equal(await prisma.idempotencyRecord.count({ where: { userId: user.id, key: retriedKey } }), 1)
+  })
+
+  await t.test('new payments require an eligible quote, current validity and an approved method', async () => {
+    for (const status of ['DRAFT', 'REJECTED', 'EXPIRED']) {
+      const q = await prisma.quote.create({ data: { number: randomUUID(), total: 100, status } })
+      const response = await request('POST', `/quotes/${q.id}/payments`, { amount: 10, method: 'CASH' })
+      assert.equal(response.statusCode, 422, status)
+      assert.equal(await prisma.payment.count({ where: { quoteId: q.id } }), 0)
+    }
+    for (const status of ['SENT', 'APPROVED']) {
+      const q = await prisma.quote.create({ data: { number: randomUUID(), total: 100, status, validUntil: new Date(0) } })
+      const response = await request('POST', `/quotes/${q.id}/payments`, {
+        amount: 10, method: 'CASH', paidAt: new Date(0).toISOString(),
+      })
+      assert.equal(response.statusCode, 422)
+    }
+    const q = await quote(100)
+    assert.equal((await request('POST', `/quotes/${q.id}/payments`, { amount: 10, method: 'OTHER' })).statusCode, 400)
+    assert.equal((await request('POST', `/quotes/${q.id}/payments`, { amount: 10, method: 'CASH', fundsVerified: true })).statusCode, 400)
+    const sent = await prisma.quote.create({ data: { number: randomUUID(), total: 100, status: 'SENT' } })
+    for (const [amount, method] of [[30, 'CASH'], [30, 'SINPE'], [40, 'BANK_TRANSFER']]) {
+      assert.equal((await request('POST', `/quotes/${sent.id}/payments`, { amount, method })).statusCode, 201)
+    }
+    const response = await request('GET', `/quotes/${sent.id}/payments`)
+    assert.equal(response.json().summary.paid, '100.00')
+    assert.equal(response.json().summary.verified, '0.00')
+    assert.equal(response.json().summary.verifiedBalance, '100.00')
+    assert.equal(response.json().summary.isVerifiedInFull, false)
+    assert.equal((await prisma.quote.findUnique({ where: { id: sent.id } })).status, 'SENT')
+  })
+
+  await t.test('equal obligations of two clients cannot claim a generic income entry even with the same amount and reference', async () => {
+    const a = await account()
+    const orders = [await createOrder(), await createOrder()]
+    const targets = await Promise.all(orders.map(order => prisma.quote.create({
+      data: {
+        number: randomUUID(), total: 100, status: 'APPROVED', approvedBy: 'Test customer',
+        approvedAt: new Date(), workOrderId: order.id, customerId: order.customerId,
+      },
+    })))
+    assert.notEqual(targets[0].customerId, targets[1].customerId)
+    const pending = await request('POST', '/financial/transactions', {
+      type: 'INCOME', amount: 100, description: 'Generic confirmed income', accountId: a.id, reference: 'TEST-RECEIPT',
+    })
+    assert.equal(pending.statusCode, 201, pending.body)
+    const tx = pending.json()
+    const payment = { amount: 100, method: 'SINPE', transactionId: tx.id, reference: 'TEST-RECEIPT' }
+    const route = `/quotes/${targets[0].id}/payments`
+    assert.equal((await request('POST', route, payment)).statusCode, 422)
+    assert.equal((await request('POST', `/financial/transactions/${tx.id}/confirm`, { confirm: true })).statusCode, 200)
+    const keys = targets.map(() => randomUUID())
+    const results = await Promise.all(targets.map((target, index) =>
+      request('POST', `/quotes/${target.id}/payments`, payment, keys[index]),
+    ))
+    assert.ok(results.every(result => result.statusCode === 422))
+    assert.equal((await request('POST', route, payment, keys[0])).statusCode, 422)
+    assert.equal(await prisma.idempotencyRecord.count({ where: { userId: user.id, key: { in: keys } } }), 0)
+    assert.equal(await prisma.payment.count({ where: { quoteId: { in: targets.map(target => target.id) } } }), 0)
+    assert.equal(await prisma.financialTransaction.count({ where: { accountId: a.id } }), 1)
+    assert.equal((await prisma.financialAccount.findUnique({ where: { id: a.id } })).balance.toFixed(2), '100.00')
+    assert.equal(await prisma.quote.count({ where: { id: { in: targets.map(target => target.id) }, status: 'APPROVED' } }), 2)
+  })
+
+  await t.test('legacy receipt remains linked to its own quote and partial pending amounts cannot be accredited', async () => {
+    const a = await account(40)
+    const original = await quote(100)
+    const foreignOrder = await createOrder()
+    const other = await prisma.quote.create({
+      data: {
+        number: randomUUID(), total: 100, status: 'APPROVED', approvedBy: 'Another customer',
+        approvedAt: new Date(), customerId: foreignOrder.customerId, workOrderId: foreignOrder.id,
+      },
+    })
+    const tx = await prisma.financialTransaction.create({
+      data: { type: 'INCOME', accountId: a.id, amount: 40, isConfirmed: true, description: 'Legacy receipt', reference: 'OLDER-RECEIPT' },
+    })
+    const merged = { amount: 40, method: 'SINPE', reference: tx.reference, transactionId: tx.id }
+    const linked = await prisma.payment.create({ data: { ...merged, quoteId: original.id } })
+    const key = randomUUID()
+    const path = `/quotes/${original.id}/payments`
+    const identity = operationIdentity({ user: { sub: user.id }, headers: { 'idempotency-key': key }, method: 'POST', url: `/api${path}`, body: merged })
+    await prisma.idempotencyRecord.create({ data: { ...identity, response: { id: linked.id, fundsVerified: true } } })
+
+    assert.equal((await request('POST', path, merged, key)).statusCode, 422)
+    assert.equal((await request('POST', `/quotes/${other.id}/payments`, merged)).statusCode, 422)
+    assert.equal((await request('POST', path, { amount: 25, method: 'CASH' })).statusCode, 201)
+    for (const endpoint of ['payments', 'pdf-data']) {
+      const body = (await request('GET', `/quotes/${original.id}/${endpoint}`)).json()
+      const { summary } = body
+      assert.equal(summary.registered, '65.00')
+      assert.equal(summary.withConfirmedEntry, '40.00')
+      assert.equal(summary.confirmedForQuote, '0.00')
+      assert.equal(summary.pendingReconciliation, '65.00')
+      assert.equal(summary.accountingBalance, '100.00')
+      assert.equal(summary.balanceIfReconciled, '35.00')
+      assert.equal(summary.isPaidInFull, false)
+      const legacy = (body.data ?? body.payments).find(payment => payment.id === linked.id)
+      assert.equal(legacy.ledgerConfirmed, true)
+      assert.equal(legacy.fundsVerified, false)
+      assert.equal(legacy.transactionId, tx.id)
+    }
+    for (const endpoint of [`/financial/transactions/${tx.id}/void`, `${path}/${linked.id}/void`]) {
+      assert.equal((await request('POST', endpoint, { reason: 'Requires reconciliation' })).statusCode, 422)
+    }
+    assert.equal(await prisma.payment.count({ where: { transactionId: tx.id } }), 1)
+    assert.equal(await prisma.payment.count({ where: { quoteId: other.id } }), 0)
+    assert.equal((await prisma.financialAccount.findUnique({ where: { id: a.id } })).balance.toFixed(2), '40.00')
+    assert.equal((await prisma.quote.findUnique({ where: { id: original.id } })).status, 'APPROVED')
+  })
+
+  await t.test('a historical conversion only restores an approval that is documented', async () => {
+    for (const approved of [true, false]) {
+      const q = await quote(100)
+      await prisma.quote.update({
+        where: { id: q.id },
+        data: { status: 'CONVERTED', approvedAt: approved ? q.approvedAt : null, approvedBy: approved ? q.approvedBy : null },
+      })
+      const original = await prisma.payment.create({ data: { quoteId: q.id, amount: 100, method: 'OTHER' } })
+      const response = await request('POST', `/quotes/${q.id}/payments/${original.id}/void`, { reason: 'Test historical reconciliation' })
+      assert.equal(response.statusCode, approved ? 200 : 422)
+      const retained = await prisma.quote.findUnique({ where: { id: q.id } })
+      assert.equal(retained.status, approved ? 'APPROVED' : 'CONVERTED')
+      assert.equal(retained.approvedBy, approved ? q.approvedBy : null)
+      assert.equal((await prisma.payment.findUnique({ where: { id: original.id } })).isVoided, approved)
+    }
+  })
+
+  await t.test('a blocked payment link does not interfere with the allowed reversal of an unrelated entry', async () => {
+    const a = await account(100)
+    const q = await quote(100)
+    const tx = await prisma.financialTransaction.create({
+      data: { type: 'INCOME', accountId: a.id, amount: 100, isConfirmed: true, description: 'Test receipt', reference: 'VOID-RACE' },
+    })
+    const [link, reversal] = await Promise.all([
+      request('POST', `/quotes/${q.id}/payments`, { amount: 100, method: 'CASH', reference: 'VOID-RACE', transactionId: tx.id }),
+      request('POST', `/financial/transactions/${tx.id}/void`, { reason: 'Concurrent test' }),
+    ])
+    assert.equal(link.statusCode, 422)
+    assert.equal(reversal.statusCode, 204)
+    assert.equal(await prisma.payment.count({ where: { transactionId: tx.id } }), 0)
+    assert.equal((await prisma.financialTransaction.findUnique({ where: { id: tx.id } })).isVoided, true)
+    assert.equal((await prisma.financialAccount.findUnique({ where: { id: a.id } })).balance.toFixed(2), '0.00')
+  })
+
+  await t.test('quote creation and editing store commercial-local day ends and leave explicit timestamps intact', async () => {
+    const items = [{ description: 'Validity test', itemType: 'service', unitPrice: 100 }]
+    const created = await request('POST', '/quotes', { items, validUntil: '2099-12-31' })
+    assert.equal(created.statusCode, 201, created.body)
+    const { id, validUntil } = created.json()
+    assert.equal(validUntil, '2100-01-01T05:59:59.999Z')
+    const updated = await request('PATCH', `/quotes/${id}`, { validUntil: '2100-01-31' })
+    assert.equal(updated.statusCode, 200, updated.body)
+    assert.equal(updated.json().data.validUntil, '2100-02-01T05:59:59.999Z')
+    assert.equal((await request('PATCH', `/quotes/${id}`, { validUntil: '2100-02-29' })).statusCode, 400)
+    const explicit = '2099-12-31T00:00:00.000Z'
+    const alternate = await request('POST', '/quotes', { items, validUntil: explicit })
+    assert.equal(alternate.statusCode, 201, alternate.body)
+    assert.equal(alternate.json().validUntil, explicit)
+    assert.equal((await request('POST', `/quotes/${id}/send`)).statusCode, 200)
+    assert.equal((await request('POST', `/quotes/${id}/payments`, { amount: 10, method: 'CASH' })).statusCode, 201)
   })
 
   await t.test('quote editing preserves payments and rounds line totals consistently', async () => {
     const q = await prisma.quote.create({ data: { number: randomUUID(), total: 100, status: 'DRAFT' } })
-    assert.equal((await request('POST', `/quotes/${q.id}/payments`, { amount: 60, method: 'CASH' })).statusCode, 201)
+    await prisma.payment.create({ data: { quoteId: q.id, amount: 60, method: 'CASH' } })
     const reduced = await request('PATCH', `/quotes/${q.id}`, { items: [{ description: 'Reduced', itemType: 'service', unitPrice: 50 }] })
     assert.equal(reduced.statusCode, 422)
     assert.equal((await prisma.quote.findUnique({ where: { id: q.id } })).total.toFixed(2), '100.00')
@@ -192,13 +380,91 @@ test('operations preserve data under concurrency, retries and database failures'
     const reservations = await Promise.all([request('POST', `/products/${p.id}/reserve`, reserve), request('POST', `/products/${p.id}/reserve`, reserve)])
     assert.equal(reservations.filter((r) => r.statusCode === 201).length, 1)
     assert.equal(await prisma.productReservation.count({ where: { productId: p.id, isActive: true } }), 1)
+    assert.equal((await request('POST', `/products/${p.id}/sell`, { warrantyMonths: 3 })).statusCode, 400)
     const sales = await Promise.all([request('POST', `/products/${p.id}/sell`, {}), request('POST', `/products/${p.id}/sell`, {})])
     assert.equal(sales.filter((r) => r.statusCode === 200).length, 1)
     assert.equal(await prisma.warranty.count({ where: { productId: p.id } }), 1)
+    const coverage = await prisma.warranty.findUniqueOrThrow({ where: { productId: p.id } })
+    const sale = await prisma.product.findUniqueOrThrow({ where: { id: p.id } })
+    const { addWarrantyMonths } = require('../dist/modules/warranties/certificate.service.js')
+    assert.deepEqual(coverage.startsAt, sale.soldAt)
+    assert.deepEqual(coverage.expiresAt, addWarrantyMonths(sale.soldAt, 6))
     assert.equal(await prisma.productReservation.count({ where: { productId: p.id, isActive: true } }), 0)
     assert.equal((await prisma.device.findUnique({ where: { id: p.deviceId } })).ownStatus, 'SOLD')
     assert.equal((await request('PATCH', `/products/${p.id}`, { status: 'AVAILABLE' })).statusCode, 400)
     assert.equal((await request('PATCH', `/products/${p.id}`, { askingPriceCRC: 200 })).statusCode, 422)
+  })
+
+  await t.test('order intake retries converge and concurrent intakes keep distinct folios', async () => {
+    const payload = await workOrderPayload()
+    const key = randomUUID()
+    const requests = [key, key, randomUUID()].map(operation => request('POST', '/workorders', payload, operation))
+    const results = await Promise.all(requests)
+    assert.ok(results.every(r => r.statusCode === 201), results.map(r => r.body).join(' | '))
+    const [first, replay, second] = results.map(r => r.json())
+    assert.equal(first.id, replay.id)
+    assert.notEqual(first.number, second.number)
+    assert.match(first.number, /^OT-\d{4}-\d{4,}$/)
+    assert.equal(await prisma.workOrder.count({ where: { customerId: payload.customerId } }), 2)
+    assert.equal(await prisma.device.count({ where: { customerId: payload.customerId } }), 2)
+    assert.equal((await request('POST', '/workorders', { ...payload, notes: 'Changed' }, key)).statusCode, 409)
+
+    const attach = { deviceType: 'desktop', problem: 'Another test issue' }
+    const attachKey = randomUUID()
+    const attached = await Promise.all([1, 2].map(() => request('POST', `/workorders/${first.id}/devices`, attach, attachKey)))
+    assert.ok(attached.every(r => r.statusCode === 201), attached.map(r => r.body).join(' | '))
+    assert.equal(attached[0].json().id, attached[1].json().id)
+    assert.equal(await prisma.device.count({ where: { customerId: payload.customerId } }), 3)
+    assert.equal(await prisma.workOrderStatusHistory.count({ where: { workOrderDeviceId: attached[0].json().id } }), 1)
+  })
+
+  await t.test('competing order and part transitions keep coherent history and retry receipts', async () => {
+    const order = await createOrder()
+    const unit = order.devices[0]
+    const route = `/workorders/${order.id}/devices/${unit.id}`
+    const key = randomUUID()
+    const diagnosing = await Promise.all([1, 2].map(() => request('POST', `${route}/transition`, { toStatus: 'DIAGNOSING' }, key)))
+    assert.ok(diagnosing.every(r => r.statusCode === 200), diagnosing.map(r => r.body).join(' | '))
+    for (const toStatus of ['QUOTED', 'AWAITING_APPROVAL']) {
+      assert.equal((await request('POST', `${route}/transition`, { toStatus })).statusCode, 200)
+    }
+    const choices = await Promise.all(['APPROVED', 'REJECTED_BY_CUSTOMER'].map(toStatus =>
+      request('POST', `${route}/transition`, { toStatus }),
+    ))
+    assert.equal(choices.filter(r => r.statusCode === 200).length, 1, choices.map(r => r.body).join(' | '))
+    const history = await prisma.workOrderStatusHistory.findMany({ where: { workOrderDeviceId: unit.id } })
+    assert.equal(history.filter(entry => entry.fromStatus === 'AWAITING_APPROVAL').length, 1)
+    assert.equal(history.filter(entry => entry.toStatus === 'DIAGNOSING').length, 1)
+    const finalUnit = await prisma.workOrderDevice.findUnique({ where: { id: unit.id } })
+    assert.equal(history.find(entry => entry.fromStatus === 'AWAITING_APPROVAL').toStatus, finalUnit.status)
+
+    const part = await request('POST', `${route}/parts`, { description: 'Test part' })
+    assert.equal(part.statusCode, 201, part.body)
+    const change = `${route}/parts/${part.json().id}/transition`
+    const partKey = randomUUID()
+    const results = await Promise.all([1, 2].map(() => request('POST', change, { toStatus: 'PURCHASED' }, partKey)))
+    assert.ok(results.every(r => r.statusCode === 200), results.map(r => r.body).join(' | '))
+    assert.equal((await request('POST', change, { toStatus: 'PURCHASED' })).statusCode, 422)
+    assert.equal(await prisma.partRequestStatusHistory.count({ where: { partRequestId: part.json().id } }), 2)
+  })
+
+  await t.test('repair, readiness and delivery do not accept notes or flags as evidence', async () => {
+    const order = await createOrder()
+    const unit = order.devices[0]
+    const detail = `/workorders/${order.id}`
+    const route = `${detail}/devices/${unit.id}/transition`
+    assert.equal((await app.inject({ method: 'POST', url: `/api${route}`, payload: { toStatus: 'DELIVERED' } })).statusCode, 401)
+    for (const [status, toStatus] of [
+      ['APPROVED', 'REPAIRING'], ['QUALITY_CHECK', 'READY_FOR_DELIVERY'], ['READY_FOR_DELIVERY', 'DELIVERED'],
+    ]) {
+      await prisma.workOrderDevice.update({ where: { id: unit.id }, data: { status } })
+      const restrictions = (await request('GET', detail)).json().devices[0].transitions
+      assert.ok(restrictions.find(transition => transition.status === toStatus)?.restriction)
+      const result = await request('POST', route, { toStatus, notes: 'Test claim of proof', approved: true, qualityPassed: true })
+      assert.equal(result.statusCode, 422)
+      assert.equal((await prisma.workOrderDevice.findUnique({ where: { id: unit.id } })).status, status)
+      assert.equal(await prisma.workOrderStatusHistory.count({ where: { workOrderDeviceId: unit.id } }), 1)
+    }
   })
 
   await t.test('database failure rolls back balances, state, receipts and audit writes', async () => {
@@ -209,12 +475,21 @@ test('operations preserve data under concurrency, retries and database failures'
     const p = await product()
     const transferFrom = await account(100)
     const transferTo = await account(0)
+    const order = await createOrder()
+    const newOrder = await workOrderPayload()
+    const partRoute = `/workorders/${order.id}/devices/${order.devices[0].id}/parts`
+    const part = await request('POST', partRoute, { description: 'Rollback test part' })
+    assert.equal(part.statusCode, 201)
     await prisma.$executeRawUnsafe(`CREATE FUNCTION fail_test_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic audit failure'; END $$`)
     await prisma.$executeRawUnsafe(`CREATE TRIGGER fail_test_audit BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION fail_test_audit()`)
     try {
       const attempts = [
         ['POST', `/financial/transactions/${tx.id}/confirm`, { confirm: true }],
         ['POST', `/quotes/${q.id}/payments`, { amount: 100, method: 'CASH' }],
+        ['POST', '/workorders', newOrder],
+        ['POST', `/workorders/${order.id}/devices`, { deviceType: 'desktop', problem: 'Synthetic issue' }],
+        ['POST', `/workorders/${order.id}/devices/${order.devices[0].id}/transition`, { toStatus: 'DIAGNOSING' }],
+        ['POST', `${partRoute}/${part.json().id}/transition`, { toStatus: 'PURCHASED' }],
         ['POST', `/inventory/${stock.id}/movements`, { type: 'SALE', quantity: 1 }],
         ['POST', `/products/${p.id}/sell`, {}],
         ['POST', '/financial/transfer', { fromAccountId: transferFrom.id, toAccountId: transferTo.id, amount: 10, description: 'Rollback transfer' }],
@@ -230,6 +505,14 @@ test('operations preserve data under concurrency, retries and database failures'
       assert.equal((await prisma.financialAccount.findUnique({ where: { id: a.id } })).balance.toFixed(2), '0.00')
       assert.equal((await prisma.financialTransaction.findUnique({ where: { id: tx.id } })).isConfirmed, false)
       assert.equal(await prisma.payment.count({ where: { quoteId: q.id } }), 0)
+      assert.equal((await prisma.quote.findUnique({ where: { id: q.id } })).status, 'APPROVED')
+      assert.equal(await prisma.workOrder.count({ where: { customerId: newOrder.customerId } }), 0)
+      assert.equal(await prisma.device.count({ where: { customerId: newOrder.customerId } }), 0)
+      assert.equal(await prisma.device.count({ where: { customerId: order.customerId } }), 1)
+      assert.equal(await prisma.workOrderStatusHistory.count({ where: { workOrderDeviceId: order.devices[0].id } }), 1)
+      assert.equal((await prisma.workOrderDevice.findUnique({ where: { id: order.devices[0].id } })).status, 'RECEIVED')
+      assert.equal(await prisma.partRequestStatusHistory.count({ where: { partRequestId: part.json().id } }), 1)
+      assert.equal((await prisma.partRequest.findUnique({ where: { id: part.json().id } })).status, 'TO_BUY')
       assert.equal((await prisma.inventoryItem.findUnique({ where: { id: stock.id } })).quantity, 1)
       assert.equal(await prisma.warranty.count({ where: { productId: p.id } }), 0)
       assert.equal((await prisma.product.findUnique({ where: { id: p.id } })).status, 'AVAILABLE')
@@ -243,27 +526,52 @@ test('operations preserve data under concurrency, retries and database failures'
 
   await t.test('public responses omit internal costs, identifiers and personal data', async () => {
     const p = await product()
+    await prisma.product.update({ where: { id: p.id }, data: {
+      displaySpecs: { Procesador: 'Test CPU', 'Número de serie': 'private serial', RAM: { internal: 'private note' } },
+    } })
     const response = await app.inject({ method: 'GET', url: `/api/public/products/${p.id}` })
     assert.equal(response.statusCode, 200)
     assert.ok(!('costCRC' in response.json()))
     assert.ok(!('serialNumber' in response.json().device))
     assert.ok(!('notes' in response.json().device))
     assert.ok(!('reservations' in response.json()))
+    assert.deepEqual(response.json().displaySpecs, { Procesador: 'Test CPU' })
     await prisma.product.update({ where: { id: p.id }, data: { status: 'RESERVED' } })
     assert.equal((await app.inject({ method: 'GET', url: `/api/public/products/${p.id}` })).statusCode, 404)
+  })
+
+  await t.test('the existing authenticated publish action exposes the catalog draft explicitly', async () => {
+    const device = await prisma.device.create({ data: { ownerType: 'OWN', deviceType: 'laptop' } })
+    const created = await request('POST', '/products', { deviceId: device.id, title: 'Test publication', askingPriceCRC: 100 })
+    assert.equal(created.statusCode, 201)
+    const { id } = created.json()
+    const detail = () => app.inject({ method: 'GET', url: `/api/public/products/${id}` })
+    assert.equal((await detail()).statusCode, 404)
+    assert.equal((await app.inject({ method: 'POST', url: `/api/products/${id}/publish` })).statusCode, 401)
+    assert.equal((await request('POST', `/products/${id}/publish`)).statusCode, 200)
+    const published = await detail()
+    assert.equal(published.statusCode, 200)
+    assert.equal(published.json().status, 'AVAILABLE')
   })
 
   await t.test('public catalog filters before pagination and excludes nonpublic states', async () => {
     const upcoming = []
     for (const month of ['03', '02', '01']) {
       const p = await product()
-      await prisma.product.update({ where: { id: p.id }, data: { status: 'COMING_SOON', publishedAt: new Date(`2099-${month}-01T00:00:00Z`) } })
+      await prisma.product.update({ where: { id: p.id }, data: { status: 'COMING_SOON', publishedAt: new Date(`2020-${month}-01T00:00:00Z`) } })
       upcoming.push(p.id)
     }
-    const hidden = await product()
-    await prisma.product.update({ where: { id: hidden.id }, data: { status: 'SOLD' } })
+    const hidden = []
+    for (const visibility of [
+      { status: 'SOLD' }, { status: 'COMING_SOON', publishedAt: null },
+      { status: 'AVAILABLE', publishedAt: null }, { status: 'AVAILABLE', publishedAt: new Date('2099-01-01') },
+    ]) {
+      const p = await product()
+      await prisma.product.update({ where: { id: p.id }, data: visibility })
+      hidden.push(p.id)
+    }
 
-    const total = await prisma.product.count({ where: { status: 'COMING_SOON' } })
+    const total = upcoming.length
     const seen = []
     for (const page of [1, 2, 3]) {
       const response = await app.inject({ method: 'GET', url: `/api/public/products?status=COMING_SOON&page=${page}&limit=1` })
@@ -286,12 +594,23 @@ test('operations preserve data under concurrency, retries and database failures'
     const available = await app.inject({ method: 'GET', url: '/api/public/products?status=AVAILABLE&limit=100' })
     assert.equal(available.statusCode, 200)
     assert.ok(available.json().data.every((p) => p.status === 'AVAILABLE'))
-    assert.equal(available.json().meta.total, await prisma.product.count({ where: { status: 'AVAILABLE' } }))
+    assert.equal(available.json().meta.total, await prisma.product.count({ where: { status: 'AVAILABLE', publishedAt: { lte: new Date() } } }))
 
     const all = await app.inject({ method: 'GET', url: '/api/public/products?limit=100' })
     assert.equal(all.statusCode, 200)
     assert.ok(all.json().data.every((p) => ['AVAILABLE', 'COMING_SOON'].includes(p.status)))
-    assert.ok(!all.json().data.some((p) => p.id === hidden.id))
+    assert.ok(!all.json().data.some((p) => hidden.includes(p.id)))
+    const inquiriesBefore = await prisma.publicInquiry.count()
+    const inquiry = (productId) => app.inject({
+      method: 'POST', url: '/api/public/inquiries', remoteAddress: '127.0.0.2',
+      payload: { productId, name: 'Test visitor', phone: '00000000' },
+    })
+    for (const id of hidden) {
+      assert.equal((await app.inject({ method: 'GET', url: `/api/public/products/${id}` })).statusCode, 404)
+      assert.equal((await inquiry(id)).statusCode, 404)
+    }
+    assert.equal(await prisma.publicInquiry.count(), inquiriesBefore)
+    assert.equal((await inquiry(upcoming[0])).statusCode, 201)
     for (const status of ['SOLD', 'RESERVED', 'INVALID', 'AVAILABLE&status=SOLD']) {
       assert.equal((await app.inject({ method: 'GET', url: `/api/public/products?status=${status}` })).statusCode, 400)
     }

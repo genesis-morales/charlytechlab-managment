@@ -7,6 +7,7 @@ import { AppError } from '../../lib/errors'
 import { money } from '../../lib/validation'
 import { productPhotoRoutes } from './photo.route'
 import { saleWarrantyFields } from '../warranties/schema-readiness'
+import { addWarrantyMonths } from '../warranties/certificate.service'
 
 function toJson(val: Record<string, unknown> | undefined): Prisma.InputJsonValue | typeof Prisma.DbNull {
   if (!val) return Prisma.DbNull
@@ -45,7 +46,7 @@ const reserveSchema = z.object({
 
 const sellSchema = z.object({
   customerId: z.string().optional(),
-  warrantyMonths: z.number().int().min(1).max(24).default(6),
+  warrantyMonths: z.literal(6).default(6),
 })
 
 const claimSchema = z.object({
@@ -198,8 +199,7 @@ export async function productRoutes(app: FastifyInstance) {
       if (!product) throw new AppError(404, 'Producto no encontrado')
       if (product.status !== 'AVAILABLE' && product.status !== 'RESERVED') throw new AppError(422, 'El producto no está disponible para venta')
       const now = new Date()
-      const expiresAt = new Date(now)
-      expiresAt.setMonth(expiresAt.getMonth() + body.data.warrantyMonths)
+      const expiresAt = addWarrantyMonths(now, body.data.warrantyMonths)
       await db.product.update({
         where: { id: product.id }, data: { status: 'SOLD', soldAt: now, reservedAt: null, reservedUntil: null },
       })

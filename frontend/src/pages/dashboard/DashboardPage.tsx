@@ -277,9 +277,9 @@ export default function DashboardPage() {
             onClick={() => navigate('/cotizaciones')}
           />
           <Card
-            label="Por cobrar"
+            label="Saldo proyectado"
             value={fmtMoney(data.saldoPorCobrar)}
-            sub="Cotizaciones con saldo abierto"
+            sub="Si se confirman los abonos registrados"
             color={Number(data.saldoPorCobrar) > 0 ? 'orange' : 'gray'}
           />
           <Card

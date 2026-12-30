@@ -2,6 +2,21 @@ import { Routes, Route, useParams, useNavigate } from 'react-router-dom'
 import QuoteList from '../../components/quotes/QuoteList'
 import QuoteDetail from '../../components/quotes/QuoteDetail'
 import QuoteForm from '../../components/quotes/QuoteForm'
+import { useQuote } from '../../api/quotes'
+
+function EditQuotePage() {
+  const { id } = useParams<{ id: string }>()
+  const { data, isLoading } = useQuote(id ?? '')
+  if (isLoading) return <p role="status">Cargando cotización…</p>
+  if (!data) return <p role="alert">Cotización no disponible.</p>
+  return <div className="max-w-3xl rounded-lg border bg-white p-6">
+    <h1 className="mb-4 text-xl font-semibold">Revisar cotización {data.number}</h1>
+    {data.workflowVersion && data.status !== 'DRAFT' && <p className="mb-4 text-sm text-amber-800">
+      Guardar abre un borrador y deja pendiente una nueva aceptación.
+    </p>}
+    <QuoteForm initial={data} />
+  </div>
+}
 
 function QuoteDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -61,6 +76,7 @@ export default function QuotesPage() {
           }
         />
         <Route path="/nueva" element={<NewQuotePage />} />
+        <Route path="/:id/editar" element={<EditQuotePage />} />
         <Route path="/:id" element={<QuoteDetailPage />} />
       </Routes>
     </div>

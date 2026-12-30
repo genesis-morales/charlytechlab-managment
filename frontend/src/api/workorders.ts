@@ -86,10 +86,12 @@ export interface PartRequest {
 
 export interface WorkOrderDevice {
   id: string
+  workflowVersion?: number | null
   workOrderId: string
   status: WorkOrderDeviceStatus
   problem: string
   hoursWorked?: number | null
+  transitions?: { status: WorkOrderDeviceStatus; restriction: string | null }[]
   device: Device
   history: { id: string; fromStatus: string | null; toStatus: string; notes: string | null; createdAt: string }[]
   diagnoses: {
@@ -158,9 +160,9 @@ export function useCreateWorkOrder() {
 export function useTransitionDevice() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ orderId, wodId, toStatus, notes }: {
-      orderId: string; wodId: string; toStatus: WorkOrderDeviceStatus; notes?: string
-    }) => (await api.post(`/workorders/${orderId}/devices/${wodId}/transition`, { toStatus, notes })).data,
+    mutationFn: async ({ orderId, wodId, toStatus, notes, authorizationId }: {
+      orderId: string; wodId: string; toStatus: WorkOrderDeviceStatus; notes?: string; authorizationId?: string
+    }) => (await api.post(`/workorders/${orderId}/devices/${wodId}/transition`, { toStatus, notes, authorizationId })).data,
     onSuccess: (_data, vars) => qc.invalidateQueries({ queryKey: ['workorders', vars.orderId] }),
   })
 }
@@ -170,7 +172,7 @@ export function useAddDiagnosis() {
   return useMutation({
     mutationFn: async ({ orderId, wodId, ...data }: {
       orderId: string; wodId: string; diagnosis: string; findings?: string
-      testsPerformed?: string; hasCost?: boolean; diagnosticCost?: number; notes?: string
+      testsPerformed?: string; hasCost?: boolean; diagnosticCost?: number; notes?: string; authorizationId?: string
     }) => (await api.post(`/workorders/${orderId}/devices/${wodId}/diagnoses`, data)).data,
     onSuccess: (_data, vars) => qc.invalidateQueries({ queryKey: ['workorders', vars.orderId] }),
   })
@@ -182,7 +184,7 @@ export function useAddPartRequest() {
     mutationFn: async ({ orderId, wodId, ...data }: {
       orderId: string; wodId: string; description: string
       supplierId?: string; purchaseLink?: string; priceCRC?: number
-      estimatedArrival?: string; notes?: string
+      estimatedArrival?: string; notes?: string; authorizationId?: string
     }) => (await api.post(`/workorders/${orderId}/devices/${wodId}/parts`, data)).data,
     onSuccess: (_data, vars) => qc.invalidateQueries({ queryKey: ['workorders', vars.orderId] }),
   })

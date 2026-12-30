@@ -6,6 +6,8 @@ export type QuoteStatus =
   | 'REJECTED' | 'CONVERTED' | 'EXPIRED'
 
 export type PaymentMethod = 'CASH' | 'SINPE' | 'BANK_TRANSFER' | 'OTHER'
+export type AllowedPaymentMethod = Exclude<PaymentMethod, 'OTHER'>
+export const ALLOWED_PAYMENT_METHODS = ['CASH', 'SINPE', 'BANK_TRANSFER'] as const
 
 export const QUOTE_STATUS_LABELS: Record<QuoteStatus, string> = {
   DRAFT: 'Borrador',
@@ -13,7 +15,7 @@ export const QUOTE_STATUS_LABELS: Record<QuoteStatus, string> = {
   AWAITING_APPROVAL: 'Esperando aprobación',
   APPROVED: 'Aprobada',
   REJECTED: 'Rechazada',
-  CONVERTED: 'Pagada',
+  CONVERTED: 'Convertida',
   EXPIRED: 'Expirada',
 }
 
@@ -43,6 +45,45 @@ export interface QuoteItem {
   subtotal: number
   notes?: string | null
   position: number
+  workOrderDeviceId?: string | null
+  inventoryItemId?: string | null
+  qualityServiceCode?: string | null
+  procurementMode?: ProcurementMode | null
+  importCostsCRC?: string | null
+  warrantyPolicy?: ServiceWarrantyPolicy | null
+  initialTemplateId?: string | null
+  finalTemplateId?: string | null
+  commercial?: (Partial<CommercialLine['commercial']> & { conceptType?: QuoteItemInput['conceptType'] }) | null
+}
+export type ProcurementMode = 'STOCK' | 'NATIONAL' | 'IMPORTED'
+export type ServiceWarrantyPolicy = 'HARDWARE_MAINTENANCE' | 'SOFTWARE_AFFINE'
+
+export interface QuoteVersionSummary {
+  id: string
+  version: number
+  createdAt: string
+  issuedAt?: string | null
+  sealedAt?: string | null
+  acceptThrough?: string | null
+}
+export interface IssuedQuote extends QuoteVersionSummary {
+  snapshot: { folio: string; total: string; units: { unitId: string; label: string }[] }
+  units: { id: string; workOrderDeviceId: string; totalCRC: string;
+    services: { id: string; description: string; itemType: string; subtotal: string }[] }[]
+}
+
+export type QuoteItemInput = {
+  description: string; itemType: string; quantity: number; unitPrice: number; notes?: string; position?: number
+  workOrderDeviceId?: string
+  inventoryItemId?: string
+  qualityServiceCode?: string
+  procurementMode?: ProcurementMode
+  importCostsCRC?: number
+  warrantyPolicy?: ServiceWarrantyPolicy
+  initialTemplateId?: string
+  finalTemplateId?: string
+  conceptType?: 'TRANSPORT' | 'LICENSE' | 'CUSTOM'
+  warrantyConditions?: string
 }
 
 export interface Payment {
@@ -55,11 +96,18 @@ export interface Payment {
   isVoided: boolean
   voidedAt?: string | null
   voidReason?: string | null
+  transactionId?: string | null
+  fundsVerified?: boolean
+  quoteVersionId?: string | null
+  reconciliationId?: string | null
 }
 
 export interface Quote {
   id: string
   number: string
+  workflowVersion?: number | null
+  commercialDraft?: CommercialDraft | null
+  commercialSummary?: CommercialSummary | null
   workOrderId?: string | null
   customerId?: string | null
   status: QuoteStatus
@@ -77,7 +125,7 @@ export interface Quote {
   workOrder?: { id: string; number: string } | null
   items: QuoteItem[]
   payments: Payment[]
-  versions?: { id: string; version: number; createdAt: string }[]
+  versions?: QuoteVersionSummary[]
 }
 
 export interface QuoteSummary {
@@ -92,10 +140,14 @@ export interface QuoteSummary {
 }
 
 export interface PaymentSummary {
-  total: number
-  paid: string
-  balance: string
-  isPaidInFull: boolean
+  total: number | string
+  registered: string
+  withConfirmedEntry: string
+  confirmedForQuote: string
+  pendingReconciliation: string
+  accountingBalance: string
+  balanceIfReconciled: string
+  canRegister: boolean
 }
 
 export interface ListMeta { total: number; page: number; limit: number; pages: number }
@@ -123,7 +175,7 @@ export function useQuote(id: string) {
 }
 
 export function useQuotePayments(id: string) {
-  return useQuery<{ data: Payment[]; summary: PaymentSummary }>({
+  return useQuery<{ data: (Payment & { ledgerConfirmed: boolean })[]; summary: PaymentSummary }>({
     queryKey: ['quotes', id, 'payments'],
     queryFn: async () => (await api.get(`/quotes/${id}/payments`)).data,
     enabled: !!id,
@@ -143,9 +195,10 @@ export function useCreateQuote() {
   return useMutation({
     mutationFn: async (data: {
       workOrderId?: string; customerId?: string
+      workflowVersion?: 1
       notes?: string; terms?: string; validUntil?: string
-      items: { description: string; itemType: string; quantity: number; unitPrice: number; notes?: string; position?: number }[]
-    }) => (await api.post('/quotes', data)).data as Quote,
+      items: QuoteItemInput[]; commercial?: CommercialDraft
+    }) => (await api.post('/quotes', data)).data as Pick<Quote, 'id' | 'number'>,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['quotes'] }),
   })
 }
@@ -155,10 +208,37 @@ export function useUpdateQuote(id: string) {
   return useMutation({
     mutationFn: async (data: {
       notes?: string; terms?: string; validUntil?: string
-      items?: { description: string; itemType: string; quantity: number; unitPrice: number; notes?: string; position?: number }[]
+      expectedUpdatedAt?: string
+      items?: QuoteItemInput[]; commercial?: CommercialDraft
     }) => (await api.patch(`/quotes/${id}`, data)).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['quotes'] }),
   })
+}
+
+export function useIssueQuote() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, expectedUpdatedAt }: { id: string; expectedUpdatedAt: string }) =>
+      (await api.post<{ id: string; version: number }>(`/quotes/${id}/versions/issue`, { expectedUpdatedAt })).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['quotes'] }),
+  })
+}
+
+export function useIssuedQuote(id: string, versionId: string) {
+  return useQuery({
+    queryKey: ['quotes', id, 'versions', versionId], enabled: !!id && !!versionId,
+    queryFn: async () => (await api.get<IssuedQuote>(`/quotes/${id}/versions/${versionId}`)).data,
+  })
+}
+
+export async function downloadIssuedQuote(id: string, versionId: string, filename: string) {
+  const { data } = await api.get<Blob>(`/quotes/${id}/versions/${versionId}/document`, { responseType: 'blob' })
+  const url = URL.createObjectURL(data)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename + '.html'
+  anchor.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export function useSendQuote() {
@@ -191,7 +271,7 @@ export function useAddPayment() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ quoteId, ...data }: {
-      quoteId: string; amount: number; method: PaymentMethod
+      quoteId: string; amount: number; method: AllowedPaymentMethod
       reference?: string; notes?: string; paidAt?: string
     }) => (await api.post(`/quotes/${quoteId}/payments`, data)).data,
     onSuccess: (_d, v) => {
@@ -212,3 +292,4 @@ export function useVoidPayment() {
     },
   })
 }
+import type { CommercialDraft, CommercialLine, CommercialSummary } from './commercial'

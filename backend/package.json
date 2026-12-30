@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "test": "node --test test/auth.test.cjs",
+    "test": "node --test test/auth.test.cjs test/quote-validity.test.cjs test/intake.test.cjs test/service-policy.test.cjs",
     "start": "node dist/server.js",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
