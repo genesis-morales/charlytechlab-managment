@@ -31,7 +31,7 @@ function balanceEffect(type: TransactionType, transferDirection?: TransferDirect
 }
 
 // Aplica o revierte el efecto de una transaccion sobre el saldo de cuenta y fondo
-async function applyBalances(
+export async function applyBalances(
   db: Prisma.TransactionClient,
   tx: { type: TransactionType; amount: Prisma.Decimal; accountId: string | null; fundId: string | null; transferDirection?: TransferDirection | null },
   direction: 'confirm' | 'void',
@@ -287,6 +287,14 @@ export async function financialRoutes(app: FastifyInstance) {
       if (tx.isVoided) throw new AppError(422, 'No se puede confirmar una transacción anulada')
       if (tx.type === 'TRANSFER' || tx.type === 'OWNER_LOAN' || tx.type === 'OWNER_LOAN_REPAYMENT') {
         throw new AppError(422, 'Este movimiento debe gestionarse desde su operación de origen')
+      }
+      if (tx.type === 'INCOME' && tx.reference) {
+        const canonical = tx.reference.normalize('NFKC').toUpperCase().replace(/\s+/g, '')
+        const reconciliation = await db.incomeReconciliation.findFirst({
+          where: { OR: [{ cashFolio: canonical }, ...(tx.accountId ? [{ accountId: tx.accountId, bankMovementKey: canonical }] : [])] },
+          select: { id: true },
+        })
+        if (reconciliation) throw new AppError(409, 'El movimiento ya está identificado en una conciliación comercial')
       }
       await db.financialTransaction.update({ where: { id: tx.id }, data: { isConfirmed: true } })
       await applyBalances(db, tx, 'confirm')

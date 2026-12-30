@@ -57,6 +57,14 @@ function git(args) {
   })
 }
 
+function currentHead() {
+  try { git(['rev-parse', '--verify', '--quiet', 'HEAD']); return ['HEAD'] }
+  catch (error) {
+    if (error.status === 1) return []
+    throw error
+  }
+}
+
 function localSecrets() {
   const secrets = new Set()
   // Read local environment values in memory only; do not print or persist them.
@@ -118,7 +126,7 @@ export function main() {
   }
 
   // Scan publishable history. Local tool snapshots under refs/codex are not branches.
-  const objects = git(['rev-list', '--objects', '--branches', '--tags', '--remotes', 'HEAD']).toString('utf8').split('\n').filter(Boolean)
+  const objects = git(['rev-list', '--objects', '--branches', '--tags', '--remotes', ...currentHead()]).toString('utf8').split('\n').filter(Boolean)
   for (const object of objects) {
     const space = object.indexOf(' ')
     if (space < 0) continue

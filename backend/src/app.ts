@@ -11,6 +11,7 @@ import { customerRoutes } from './modules/customers/customer.route'
 import { deviceRoutes } from './modules/devices/device.route'
 import { workOrderRoutes } from './modules/workorders/workorder.route'
 import { quoteRoutes } from './modules/quotes/quote.route'
+import { commercialCatalogRoutes } from './modules/quotes/commercial-catalog'
 import { financialRoutes } from './modules/financial/financial.route'
 import { inventoryRoutes } from './modules/inventory/inventory.route'
 import { importRoutes } from './modules/imports/import.route'
@@ -19,6 +20,8 @@ import { supplierRoutes } from './modules/suppliers/supplier.route'
 import { dashboardRoutes } from './modules/dashboard/dashboard.route'
 import { publicRoutes } from './modules/public/public.route'
 import { warrantyRoutes, publicCertificateRoutes } from './modules/warranties/warranty.route'
+import { qualityTemplateRoutes } from './modules/workorders/quality.route'
+import { syntheticIntakeDirectory } from './modules/workorders/intake'
 
 export async function createApp() {
   const app = Fastify({
@@ -81,7 +84,9 @@ export async function createApp() {
     await internal.register(customerRoutes, { prefix: '/api/customers' })
     await internal.register(deviceRoutes, { prefix: '/api/devices' })
     await internal.register(workOrderRoutes, { prefix: '/api/workorders' })
+    if (syntheticIntakeDirectory()) await internal.register(qualityTemplateRoutes, { prefix: '/api/quality' })
     await internal.register(quoteRoutes, { prefix: '/api/quotes' })
+    await internal.register(commercialCatalogRoutes, { prefix: '/api/commercial-catalog' })
     await internal.register(financialRoutes, { prefix: '/api/financial' })
     await internal.register(inventoryRoutes, { prefix: '/api/inventory' })
     await internal.register(importRoutes, { prefix: '/api/imports' })

@@ -95,3 +95,35 @@ test('photo uploads distinguish file contents and retain operation keys after un
   await assert.rejects(mutation.mutationFn(first))
   assert.notEqual(calls[4].key, calls[3].key)
 })
+
+test('WhatsApp separates pending reconciliation from debt and formats commercial validity', () => {
+  const { buildWhatsAppText, fmtQuoteDeadline, fmtQuoteMoney } = load('components/quotes/quote-presentation.ts')
+  const quote = {
+    number: 'COT-TEST', total: 100, items: [], validUntil: '2027-01-01T05:59:59.999Z',
+  }
+  const base = {
+    total: '100.00', registered: '0.00', withConfirmedEntry: '0.00', confirmedForQuote: '0.00',
+    pendingReconciliation: '0.00', accountingBalance: '100.00', balanceIfReconciled: '100.00', canRegister: true,
+  }
+  const pending = buildWhatsAppText(quote, {
+    ...base, registered: '65.00', withConfirmedEntry: '40.00', pendingReconciliation: '65.00', balanceIfReconciled: '35.00',
+  })
+  assert.ok(pending.includes(`Abonos pendientes de conciliación: ${fmtQuoteMoney(65)}`))
+  assert.ok(pending.includes(`Saldo estimado si se confirman: ${fmtQuoteMoney(35)}`))
+  assert.ok(pending.includes('31 dic 2026 (fin del día, hora de Costa Rica)'))
+  assert.ok(!/Saldo pendiente|Saldo contable|Pagos acreditados/.test(pending))
+  const fullyRegistered = buildWhatsAppText(quote, {
+    ...base, registered: '100.00', pendingReconciliation: '100.00', balanceIfReconciled: '0.00',
+  })
+  assert.ok(fullyRegistered.includes(`Saldo estimado si se confirman: ${fmtQuoteMoney(0)}`))
+  assert.ok(!fullyRegistered.includes('Pagos acreditados'))
+  const accredited = buildWhatsAppText(quote, {
+    ...base, registered: '40.00', confirmedForQuote: '40.00', accountingBalance: '60.00', balanceIfReconciled: '60.00',
+  })
+  assert.ok(accredited.includes(`Pagos acreditados a la cotización: ${fmtQuoteMoney(40)}`))
+  assert.ok(accredited.includes(`Saldo contable: ${fmtQuoteMoney(60)}`))
+  assert.ok(!accredited.includes('pendientes de conciliación'))
+  assert.ok(buildWhatsAppText(quote).includes('Saldo por consultar.'))
+  assert.ok(!buildWhatsAppText(quote, base).includes('Saldo'))
+  assert.ok(fmtQuoteDeadline('2026-12-21T00:00:00.000Z').startsWith('20 dic 2026'))
+})

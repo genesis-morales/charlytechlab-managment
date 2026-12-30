@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useCustomers } from '../../api/customers'
-import { certificateDate, useCertificate, useCertificateSource, useIssueCertificate, useRevokeCertificate, type CertificateKind, type CertificateSnapshot, type CertificateSource, type IssueCertificate } from '../../api/warranties'
+import { certificateDate, useCertificate, useCertificateSource, useIssueCertificate, useIssueHandoverCertificate, useRevokeCertificate, type CertificateKind, type CertificateSnapshot, type CertificateSource, type IssueCertificate } from '../../api/warranties'
 import CertificateDocument from './CertificateDocument'
 
 function errorMessage(error: unknown) {
@@ -24,6 +24,7 @@ function CertificateCustomer({ onChange }: { onChange: (id: string, name: string
 
 function CertificateWorkspace({ source }: { source: CertificateSource }) {
   const issue = useIssueCertificate(source.kind, source.id)
+  const issueClosing = useIssueHandoverCertificate(source.kind, source.id)
   const revoke = useRevokeCertificate(source.kind, source.id)
   const [customer, setCustomer] = useState(source.customer ?? { id: '', name: '' })
   const [form, setForm] = useState({ description: source.description, coverage: '', conditions: source.conditions, paymentReference: '', paymentId: '', serialNotApplicable: false })
@@ -35,7 +36,7 @@ function CertificateWorkspace({ source }: { source: CertificateSource }) {
   const [showForm, setShowForm] = useState(source.certificates.length === 0)
   const document = useCertificate(documentId)
   const activeCertificate = source.certificates.find(certificate => !certificate.revokedAt)
-  const busy = issue.isPending || revoke.isPending
+  const busy = issue.isPending || revoke.isPending || issueClosing.isPending
   const currentCustomer = source.customer ?? customer
 
   const issueData = (): IssueCertificate => ({
@@ -102,8 +103,14 @@ function CertificateWorkspace({ source }: { source: CertificateSource }) {
       <label className="block text-sm">Motivo *<textarea value={reason} required minLength={5} maxLength={1000} onChange={event => setReason(event.target.value)} className="block w-full border rounded p-2 mt-1" /></label>
       <div className="flex gap-3"><button type="submit" disabled={busy} className="px-3 py-2 bg-red-700 text-white rounded disabled:opacity-50">Confirmar anulación</button><button type="button" disabled={busy} onClick={() => setRevokeId('')} className="border rounded px-3 py-2">Cancelar</button></div>
     </form>}
-    {!activeCertificate && source.eligible && source.warrantyActive && !showForm && <button type="button" onClick={() => setShowForm(true)} className="border rounded px-3 py-2 text-sm">Preparar nueva emisión</button>}
-    {!activeCertificate && source.eligible && source.warrantyActive && showForm && <form onSubmit={preview} className="space-y-4">
+    {!activeCertificate && source.eligible && source.warrantyActive && source.fromHandover && <button type="button"
+      disabled={busy} className="border rounded px-3 py-2 text-sm" onClick={async () => {
+        setError('')
+        try { setDocumentId((await issueClosing.mutateAsync()).id) }
+        catch (cause) { setError(errorMessage(cause)) }
+      }}>Emitir desde el cierre</button>}
+    {!activeCertificate && source.eligible && source.warrantyActive && !source.fromHandover && !showForm && <button type="button" onClick={() => setShowForm(true)} className="border rounded px-3 py-2 text-sm">Preparar nueva emisión</button>}
+    {!activeCertificate && source.eligible && source.warrantyActive && !source.fromHandover && showForm && <form onSubmit={preview} className="space-y-4">
       <fieldset disabled={busy} className="min-w-0 space-y-4">
         <legend className="sr-only">Preparar certificado de garantía</legend>
         {source.customer ? <p className="text-sm">Cliente: <strong>{source.customer.name}</strong></p> : <CertificateCustomer onChange={(id, name) => setCustomer({ id, name })} />}

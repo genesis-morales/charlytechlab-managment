@@ -52,6 +52,12 @@ export function canTransitionTo(from: WorkOrderDeviceStatus): WorkOrderDeviceSta
   return TRANSITIONS[from] ?? []
 }
 
+export const TRANSITION_RESTRICTIONS: Partial<Record<WorkOrderDeviceStatus, string>> = {
+  REPAIRING: 'El inicio de reparación requiere una autorización verificable por equipo y alcance.',
+  READY_FOR_DELIVERY: 'Para declarar el equipo listo se requiere evidencia de las pruebas obligatorias.',
+  DELIVERED: 'La entrega comercial requiere pruebas aprobadas y saldo verificado por equipo.',
+}
+
 // Estados que indican que la orden todavia esta activa (no finalizada)
 export const ACTIVE_STATUSES: WorkOrderDeviceStatus[] = [
   'RECEIVED',

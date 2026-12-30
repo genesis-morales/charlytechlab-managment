@@ -32,7 +32,7 @@ export default function ProductDetail() {
   const [showReserve, setShowReserve] = useState(false)
   const [resForm, setResForm] = useState({ name: '', phone: '', email: '', notes: '' })
   const [showSell, setShowSell] = useState(false)
-  const [sellForm, setSellForm] = useState({ customerId: '', warrantyMonths: '6' })
+  const [sellForm, setSellForm] = useState({ customerId: '' })
   const [claimText, setClaimText] = useState('')
 
   if (isLoading) return <p className="text-sm text-gray-500 p-4">Cargando producto…</p>
@@ -58,7 +58,7 @@ export default function ProductDetail() {
     await sell.mutateAsync({
       id: product!.id,
       customerId: sellForm.customerId || undefined,
-      warrantyMonths: Number(sellForm.warrantyMonths),
+      warrantyMonths: 6,
     })
     setShowSell(false)
   }
@@ -207,7 +207,7 @@ export default function ProductDetail() {
       {/* Formulario de venta */}
       {showSell && (
         <form onSubmit={handleSell} className="border rounded-lg p-4 space-y-3 bg-blue-50">
-          <h4 className="font-medium text-sm">Registrar venta</h4>
+          <h4 className="font-medium text-sm">Registrar venta al entregar el equipo</h4>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs text-gray-500">ID del cliente (opcional)</label>
@@ -215,15 +215,10 @@ export default function ProductDetail() {
                 placeholder="cuid del cliente"
                 className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
             </div>
-            <div>
-              <label className="text-xs text-gray-500">Meses de garantía</label>
-              <input type="number" min="1" max="24" required value={sellForm.warrantyMonths}
-                onChange={(e) => setSellForm((f) => ({ ...f, warrantyMonths: e.target.value }))}
-                className="w-full border rounded px-2 py-1.5 text-sm" />
-            </div>
+            <p className="text-sm">Garantía de seis meses desde la entrega registrada.</p>
           </div>
           <p className="text-xs text-gray-500">
-            Si se especifica un cliente, se crea la garantía automáticamente.
+            El certificado se emite desde la garantía de esta venta con el cliente identificado.
           </p>
           <div className="flex gap-2">
             <button type="button" onClick={() => setShowSell(false)}

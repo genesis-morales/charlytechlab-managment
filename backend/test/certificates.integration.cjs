@@ -2,6 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { randomUUID, randomBytes } = require('node:crypto')
 const { execFileSync } = require('node:child_process')
+const { realpathSync } = require('node:fs')
 const path = require('node:path')
 
 const url = new URL(process.env.TEST_DATABASE_URL || 'http://invalid')
@@ -49,7 +50,11 @@ test('warranty certificates preserve records, privacy and their issued content',
     await prisma.$executeRawUnsafe(`CREATE DATABASE "${database}"`)
     let bin = process.env.PG_BIN || (process.platform === 'win32' ? 'C:/Program Files/PostgreSQL/18/bin' : '')
     if (!bin) bin = execFileSync('pg_config', ['--bindir'], { encoding: 'utf8' }).trim()
-    const psql = args => execFileSync(path.join(bin, process.platform === 'win32' ? 'psql.exe' : 'psql'), ['-h', url.hostname, '-p', url.port, '-U', decodeURIComponent(url.username), '-d', database, '-v', 'ON_ERROR_STOP=1', ...args], { windowsHide: true, stdio: 'pipe', timeout: 20000 })
+    const psql = args => execFileSync(path.join(bin, process.platform === 'win32' ? 'psql.exe' : 'psql'), ['-X', '-w', '-h', url.hostname, '-p', url.port, '-U', decodeURIComponent(url.username), '-d', database, '-v', 'ON_ERROR_STOP=1', ...args], { windowsHide: true, stdio: 'pipe', timeout: 20000 })
+    const identity = psql(['-A', '-t', '-c', "SELECT current_database(), inet_server_addr(), inet_server_port(), current_setting('data_directory')"])
+      .toString().trim().split('|')
+    assert.ok(identity[0] === database && identity[1] === '127.0.0.1' && identity[2] === url.port &&
+      process.env.CTLAB_ISOLATED_DB_DIR && realpathSync(identity[3]) === process.env.CTLAB_ISOLATED_DB_DIR)
     for (const name of ['20261111210415_v1_crm_charlytechlab', '20261113000000_protect_operations']) psql(['-f', `backend/prisma/migrations/${name}/migration.sql`])
     psql(['-c', `INSERT INTO "Customer" (id,name,phone,"updatedAt") VALUES ('legacy-customer','Legacy test','55570000',CURRENT_TIMESTAMP);
       INSERT INTO "Device" (id,"ownerType","deviceType","updatedAt") VALUES ('legacy-device','OWN','laptop',CURRENT_TIMESTAMP);
@@ -68,22 +73,37 @@ test('warranty certificates preserve records, privacy and their issued content',
         const { prisma } = require('./backend/dist/lib/db.js');
         (async()=>{const app=await createApp();const auth='Bearer '+app.jwt.sign({sub:'legacy-admin'});
         for(const route of ['/api/products/legacy-product','/api/products/legacy-product/warranty','/api/customers/legacy-customer','/api/dashboard']){
-          const r=await app.inject({method:'GET',url:route,headers:{authorization:auth}});if(r.statusCode!==200)throw Error('Legacy flow failed');}
+          const r=await app.inject({method:'GET',url:route,headers:{authorization:auth}});
+          if(r.statusCode!==200) { console.error(route+' returned '+r.statusCode); process.exit(1); }}
         const pending=await app.inject({method:'GET',url:'/api/warranties/sources/sale/legacy-product',headers:{authorization:auth}});
         if(pending.statusCode!==503)throw Error('New module must wait for migration');
         await app.close();await prisma.$disconnect();})().catch(()=>process.exit(1));`
       const copyEnv = { ...process.env, DATABASE_URL: copyUrl.toString(), DIRECT_URL: copyUrl.toString() }
-      execFileSync(process.execPath, ['-e', legacyCode], { env: copyEnv, windowsHide: true, stdio: 'pipe', timeout: 30000 })
+      try {
+        execFileSync(process.execPath, ['-e', legacyCode], { env: copyEnv, windowsHide: true, stdio: 'pipe', timeout: 30000 })
+      } catch (error) {
+        const failedRoute = error.stderr?.toString().match(/\/api\/[\w/-]+ returned \d+/)?.[0]
+        assert.fail(failedRoute ?? 'Legacy app failed before finishing the migration check')
+      }
       psql(['-f', 'backend/prisma/migrations/20261117000000_warranty_certificates/migration.sql'])
       assert.equal(await certificateSchemaAvailable(copy), true)
-      const legacy = await copy.warranty.findUnique({ where: { id: 'legacy-warranty' }, include: { claims: true } })
+      const legacyProjection = { select: { id: true, productId: true, workOrderDeviceId: true, customerId: true,
+        startsAt: true, expiresAt: true, terms: true, isActive: true, claims: true } }
+      const legacy = await copy.warranty.findUnique({ where: { id: 'legacy-warranty' }, ...legacyProjection })
       assert.equal(legacy.productId, 'legacy-product'); assert.equal(legacy.customerId, 'legacy-customer')
       assert.equal(legacy.workOrderDeviceId, null); assert.equal(legacy.terms, 'Legacy terms')
       assert.equal(legacy.startsAt.toISOString(), '2026-01-31T18:00:00.000Z')
       assert.equal(legacy.expiresAt.toISOString(), '2026-07-31T18:00:00.000Z')
       assert.equal(legacy.claims[0].id, 'legacy-claim')
       assert.equal(await copy.warrantyCertificate.count(), 0)
-      await assert.rejects(copy.warranty.create({ data: { startsAt: new Date(), expiresAt: new Date(Date.now() + 86400000) } }))
+      await assert.rejects(copy.warranty.create({ data: { startsAt: new Date(), expiresAt: new Date(Date.now() + 86400000) },
+        select: { id: true } }), error => error.code !== 'P2022')
+      for (const migration of ['20261215010000_intake_reception', '20261215011000_intake_private_evidence', '20261215020000_quote_authorization',
+        '20261215030000_quality', '20261215040000_income_reconciliation', '20261216050000_handover_warranties',
+        '20261216060000_commercial_catalog']) {
+        psql(['-f', `backend/prisma/migrations/${migration}/migration.sql`])
+      }
+      assert.deepEqual(await copy.warranty.findUnique({ where: { id: 'legacy-warranty' }, ...legacyProjection }), legacy)
       const env = { ...process.env, DATABASE_URL: copyUrl.toString(), DIRECT_URL: copyUrl.toString() }
       execFileSync(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'diff', '--from-schema-datasource', 'backend/prisma/schema.prisma', '--to-schema-datamodel', 'backend/prisma/schema.prisma', '--exit-code'], { env, windowsHide: true, stdio: 'pipe', timeout: 30000 })
     } finally { await copy.$disconnect() }

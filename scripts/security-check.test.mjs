@@ -63,9 +63,7 @@ test('CLI scans the index and deleted historical secrets while ignoring local en
   })
   const git = (...args) => execFileSync('git', [
     '-c', `safe.directory=${dir.replaceAll('\\', '/')}`,
-    '-c', 'core.excludesFile=', '-c', 'core.hooksPath=',
-    '-c', 'user.name=Security test', '-c', 'user.email=security@example.invalid',
-    '-c', 'commit.gpgsign=false', ...args,
+    '-c', 'core.excludesFile=', ...args,
   ], { cwd: dir, stdio: 'pipe' })
   const scan = () => spawnSync(process.execPath, ['scripts/security-check.mjs'], { cwd: dir, encoding: 'utf8' })
   const secret = randomBytes(32).toString('hex')
@@ -76,7 +74,6 @@ test('CLI scans the index and deleted historical secrets while ignoring local en
   writeFileSync(path.join(dir, 'README.md'), 'Fixture\n')
   writeFileSync(path.join(dir, '.env'), `JWT_SECRET=${secret}\n`)
   git('add', '.gitignore', 'README.md')
-  git('commit', '--quiet', '-m', 'Fixture baseline')
   const clean = scan()
   assert.equal(clean.status, 0, clean.stderr)
 
@@ -89,10 +86,10 @@ test('CLI scans the index and deleted historical secrets while ignoring local en
   assert.match(staged.stderr, /index:notes\.txt:1: local-secret-copy/)
   assert.ok(!staged.stderr.includes(secret))
 
-  // Cleaning a later commit must not hide the secret in earlier history.
-  git('commit', '--quiet', '-m', 'Synthetic historical leak')
+  // A tag to a synthetic tree retains the old file without creating a commit.
+  const retainedTree = git('write-tree').toString().trim()
+  git('update-ref', 'refs/tags/synthetic-history', retainedTree)
   git('add', 'notes.txt')
-  git('commit', '--quiet', '-m', 'Clean current file')
   const history = scan()
   assert.equal(history.status, 1)
   assert.match(history.stderr, /history@[a-f0-9]+:notes\.txt:1: local-secret-copy/)

@@ -1,10 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuotes, QUOTE_STATUS_LABELS, QUOTE_STATUS_COLORS } from '../../api/quotes'
+import { fmtQuoteDate as fmt } from './quote-presentation'
 
-function fmt(d: string) {
-  return new Intl.DateTimeFormat('es-CR', { dateStyle: 'medium' }).format(new Date(d))
-}
 function fmtMoney(n: number | string) {
   return new Intl.NumberFormat('es-CR', {
     style: 'currency', currency: 'CRC', maximumFractionDigits: 0,

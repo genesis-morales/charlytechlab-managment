@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify'
 import { Prisma, type WarrantyCertificate } from '@prisma/client'
-import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { prisma } from '../../lib/db'
 import { runOperation } from '../../lib/operation'
 import { AppError } from '../../lib/errors'
-import { certificateSource, certificateState, issuer, type CertificateSnapshot } from './certificate.service'
+import { certificateSource, certificateState, certificateWarrantyFields, issuer, issueCertificateRecord, type CertificateSnapshot } from './certificate.service'
+import { issueHandoverCertificate } from './handover-certificate'
+import { syntheticIntakeDirectory } from '../workorders/intake'
 import { requireCertificateSchema } from './schema-readiness'
 
 const sourceParams = z.object({ kind: z.enum(['sale', 'repair']), id: z.string().min(1).max(128) })
@@ -38,16 +39,24 @@ export async function warrantyRoutes(app: FastifyInstance) {
     const { kind, id } = parseSource(req.params)
     return prisma.$transaction(async (db) => {
       const source = await certificateSource(db, kind, id)
+      const closed = kind === 'repair' && syntheticIntakeDirectory() ? await db.unitHandover.findFirst({
+        where: { workOrderDeviceId: id, sealedAt: { not: null }, recordedById: (req.user as { sub: string }).sub },
+        select: { coverageReviewRequired: true, warranty: { take: 1, select: { id: true } } },
+      }) : null
       const certificates = source.warranty ? await db.warrantyCertificate.findMany({
         where: { warrantyId: source.warranty.id }, orderBy: { version: 'desc' },
         select: { id: true, number: true, version: true, issuedAt: true, revokedAt: true },
       }) : []
-      const payments = source.workOrderId ? await db.payment.findMany({
+      const payments = source.workOrderId && !closed ? await db.payment.findMany({
         where: { isVoided: false, quote: { workOrderId: source.workOrderId, OR: [{ customerId: source.customer?.id }, { customerId: null }] } },
         orderBy: { paidAt: 'desc' }, select: { id: true, reference: true, amount: true, paidAt: true }, take: 100,
       }) : []
       return {
-        kind, id, eligible: source.eligible, unavailableReason: source.eligible ? null : source.unavailableReason,
+        kind, id, fromHandover: Boolean(closed),
+        eligible: closed ? Boolean(closed.warranty.length && !closed.coverageReviewRequired) : source.eligible,
+        unavailableReason: closed ? (closed.coverageReviewRequired ? 'La cobertura del trabajo parcial requiere revisión'
+          : !closed.warranty.length ? 'El cierre registra devolución del equipo' : null)
+          : source.eligible ? null : source.unavailableReason,
         issuer, customer: source.customer ? { id: source.customer.id, name: source.customer.name } : null,
         device: { title: source.title, type: source.device.deviceType, serialNumber: source.device.serialNumber },
         operation: { reference: source.reference, date: source.operationDate },
@@ -60,6 +69,19 @@ export async function warrantyRoutes(app: FastifyInstance) {
 
   app.post('/sources/:kind/:id/certificates', async (req, reply) => {
     const { kind, id } = parseSource(req.params)
+    const handover = z.object({ fromHandover: z.literal(true) }).strict().safeParse(req.body)
+    if (handover.success) {
+      if (kind !== 'repair' || !syntheticIntakeDirectory()) throw new AppError(422, 'Emisión desde el cierre no disponible')
+      const actor = (req.user as { sub: string }).sub
+      const result = await runOperation(req, async db => {
+        const closing = await db.unitHandover.findFirst({
+          where: { workOrderDeviceId: id, recordedById: actor, sealedAt: { not: null } }, select: { id: true },
+        })
+        if (!closing) throw new AppError(404, 'Cierre no disponible')
+        return { id: (await issueHandoverCertificate(db, closing.id, actor)).id }
+      })
+      return reply.code(201).send(result)
+    }
     const body = issueSchema.safeParse(req.body)
     if (!body.success) throw new AppError(400, 'Completá la descripción, cobertura y condiciones, y confirmá los datos del certificado')
     const certificate = await runOperation(req, async (db) => {
@@ -93,30 +115,19 @@ export async function warrantyRoutes(app: FastifyInstance) {
       if (!warranty) {
         warranty = await db.warranty.create({ data: {
           workOrderDeviceId: id, customerId, startsAt: source.startsAt, expiresAt: source.expiresAt,
-        }, include: { customer: true } })
+        }, select: certificateWarrantyFields })
       } else if (!warranty.customerId) {
-        warranty = await db.warranty.update({ where: { id: warranty.id }, data: { customerId }, include: { customer: true } })
+        warranty = await db.warranty.update({ where: { id: warranty.id }, data: { customerId }, select: certificateWarrantyFields })
       }
-      if (await db.warrantyCertificate.findFirst({ where: { warrantyId: warranty.id, revokedAt: null }, select: { id: true } })) {
-        throw new AppError(409, 'Esta garantía ya tiene un certificado activo. Consultalo o anulá su emisión antes de corregirlo')
-      }
-      const latest = await db.warrantyCertificate.aggregate({ where: { warrantyId: warranty.id }, _max: { version: true } })
-      const version = (latest._max.version ?? 0) + 1
-      const year = new Intl.DateTimeFormat('en', { timeZone: 'America/Costa_Rica', year: 'numeric' }).format(now)
-      const number = `CTL-G-${year}-${randomBytes(6).toString('hex').toUpperCase()}`
-      const snapshot: CertificateSnapshot = {
-        schemaVersion: 1, issuer, number, version, issuedAt: now.toISOString(), kind,
+      const snapshot: Omit<CertificateSnapshot, 'issuer' | 'number' | 'version' | 'issuedAt'> = {
+        schemaVersion: 1, kind,
         customer: { id: customer.id, name: customer.name },
         operation: { reference: source.reference, date: source.operationDate.toISOString() },
         device: { title: source.title, type: source.device.deviceType, serialNumber: serial, serialNotApplicable: !serial, description: body.data.description },
         startsAt: source.startsAt.toISOString(), expiresAt: source.expiresAt.toISOString(),
         coverage: body.data.coverage, conditions: body.data.conditions, paymentReference, paymentId: body.data.paymentId ?? null,
       }
-      const created = await db.warrantyCertificate.create({ data: {
-        warrantyId: warranty.id, number, version, issuedAt: now,
-        issuedBy: (req.user as { sub: string }).sub, verificationToken: randomBytes(32).toString('base64url'),
-        snapshot: snapshot as unknown as Prisma.InputJsonValue,
-      } })
+      const created = await issueCertificateRecord(db, warranty.id, (req.user as { sub: string }).sub, snapshot, now)
       return documentResult(created, warranty.isActive)
     })
     return reply.code(201).send(certificate)
@@ -159,6 +170,10 @@ export async function publicCertificateRoutes(app: FastifyInstance) {
       number: certificate.number, kind: snapshot.kind, equipment: equipment[snapshot.device.type] ?? 'Equipo',
       issuedAt: certificate.issuedAt, startsAt: snapshot.startsAt, expiresAt: snapshot.expiresAt,
       state: certificateState(certificate, certificate.warranty.isActive, snapshot),
+      ...(snapshot.schemaVersion === 2 && {
+        coverages: snapshot.coverages?.map(({ policy, startsAt, expiresAt }) => ({ policy, startsAt, expiresAt,
+          state: certificateState(certificate, certificate.warranty.isActive, { ...snapshot, startsAt, expiresAt }) })),
+      }),
     }
   })
 }
