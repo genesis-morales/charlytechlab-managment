@@ -99,7 +99,8 @@ test('warranty certificates preserve records, privacy and their issued content',
       await assert.rejects(copy.warranty.create({ data: { startsAt: new Date(), expiresAt: new Date(Date.now() + 86400000) },
         select: { id: true } }), error => error.code !== 'P2022')
       for (const migration of ['20261215010000_intake_reception', '20261215011000_intake_private_evidence', '20261215020000_quote_authorization',
-        '20261215030000_quality', '20261215040000_income_reconciliation', '20261216050000_handover_warranties']) {
+        '20261215030000_quality', '20261215040000_income_reconciliation', '20261216050000_handover_warranties',
+        '20261216060000_commercial_catalog']) {
         psql(['-f', `backend/prisma/migrations/${migration}/migration.sql`])
       }
       assert.deepEqual(await copy.warranty.findUnique({ where: { id: 'legacy-warranty' }, ...legacyProjection }), legacy)
