@@ -1,0 +1,7 @@
+{
+  "cleanUrls": true,
+  "rewrites": [
+    { "source": "/garantias/verificar", "destination": "/app-shell" },
+    { "source": "/:crm(login|admin|dashboard|clientes|ordenes|cotizaciones|servicios-y-tarifas|inventario|financiero|importaciones|productos|proveedores)/:path*", "destination": "/app-shell" }
+  ]
+}

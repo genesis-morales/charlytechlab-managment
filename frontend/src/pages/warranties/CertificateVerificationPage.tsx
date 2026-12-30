@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom'
 import { certificateDate, CERTIFICATE_STATES, useVerifyCertificate } from '../../api/warranties'
 import logo from '../../img/logo-1.webp'
+import { BrandIcon } from '../../web/BrandIcon'
 
 export default function CertificateVerificationPage() {
   const token = useLocation().hash.slice(1)
@@ -27,7 +28,9 @@ export default function CertificateVerificationPage() {
         </dl>
         {data.state === 'REVOKED' && <p className="text-sm text-zinc-300">La emisión de este documento está anulada. Consultá al negocio sobre su garantía.</p>}
       </section>}
-      <a href="https://wa.me/50670134952?text=Hola%2C%20quisiera%20consultar%20sobre%20un%20certificado%20de%20garant%C3%ADa." target="_blank" rel="noopener noreferrer" className="inline-block rounded-lg bg-purple-700 text-white px-5 py-3 text-sm">Consultar por WhatsApp</a>
+      <a href="https://wa.me/50670134952?text=Hola%2C%20quisiera%20consultar%20sobre%20un%20certificado%20de%20garant%C3%ADa." target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-lg bg-purple-700 text-white px-5 py-3 text-sm">
+        <BrandIcon brand="whatsapp" className="h-4 w-4 shrink-0" /> Consultar por WhatsApp
+      </a>
     </div>
   </main>
 }
