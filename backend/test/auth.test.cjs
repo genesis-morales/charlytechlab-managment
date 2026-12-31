@@ -26,7 +26,7 @@ test('authentication rejects unauthenticated requests and does not expose passwo
   let calls = 0
   const password = randomBytes(24).toString('hex')
   const user = { id: 'test-admin', name: 'Test', email: 'admin@example.invalid' }
-  const passwordHash = await bcrypt.hash(password, 4)
+  let passwordHash = await bcrypt.hash(password, 4)
   const originalFindUnique = prisma.user.findUnique
   t.after(() => { prisma.user.findUnique = originalFindUnique })
   // Prisma delegates use a proxy, so replace the method directly.
@@ -74,6 +74,17 @@ test('authentication rejects unauthenticated requests and does not expose passwo
     assert.equal(me.statusCode, 200)
     assert.equal(me.json().id, user.id)
     assert.ok(!('passwordHash' in me.json()))
+  })
+
+  await t.test('login accepts a password hash from bcrypt 5.1.1', async () => {
+    // Synthetic credential generated with bcrypt 5.1.1 before the upgrade.
+    const fixturePlaintext = 'fixture-bcrypt-v5'
+    passwordHash = '$2b$04$c/eukRCKFrwVhWEtELym2udrXB4PqWIzbdP4UdxcKjMFU.44Im4T2'
+    const response = await app.inject({
+      method: 'POST', url: '/api/auth/login', payload: { email: user.email, password: fixturePlaintext },
+    })
+    assert.equal(response.statusCode, 200)
+    assert.deepEqual(response.json().user, user)
   })
 
   await t.test('a valid token for a deleted user returns 401', async () => {
