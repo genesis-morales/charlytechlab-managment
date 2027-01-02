@@ -192,13 +192,13 @@ export function WebGarantiasPage() {
       <div className="warranty-cards">
         <article className="warranty-card featured">
           <div className="warranty-card-top"><span className="warranty-symbol"><Laptop className="i" aria-hidden="true" /></span><span className="warranty-tag">Equipos vendidos</span></div>
-          <p className="warranty-duration">6 <small>meses</small></p>
+          <div className="warranty-duration">6 <small>meses</small></div>
           <h2>Garantía comercial en equipos</h2>
           <p>Informamos el estado y los defectos conocidos antes de la compra. La constancia digital identifica el equipo y su cobertura.</p>
         </article>
         <article className="warranty-card">
           <div className="warranty-card-top"><span className="warranty-symbol"><Wrench className="i" aria-hidden="true" /></span><span className="warranty-tag">Servicios técnicos</span></div>
-          <p className="warranty-duration">3 <small>meses</small></p>
+          <div className="warranty-duration">3 <small>meses</small></div>
           <h2>Mantenimiento y hardware</h2>
           <p>La cobertura corresponde al trabajo realizado y se documenta por servicio. Los trabajos de software y afines tienen una cobertura comercial de <strong>30 días hábiles</strong>.</p>
         </article>
@@ -213,7 +213,7 @@ export function WebGarantiasPage() {
       </section>
       <section className="split-cta">
         <div><h2>¿Ya tenés un certificado?</h2><p>Usá el enlace que aparece en tu certificado para verificarlo. Si tenés dudas sobre la cobertura, consultanos por WhatsApp.</p></div>
-        <a className="editorial-btn solid" href={whatsappLink('Hola, quisiera consultar sobre la garantía de Charly Tech Lab.')} target="_blank" rel="noopener noreferrer"><BrandIcon brand="whatsapp" /> Consultar garantía</a>
+        <a className="btn primary" href={whatsappLink('Hola, quisiera consultar sobre la garantía de Charly Tech Lab.')} target="_blank" rel="noopener noreferrer"><BrandIcon brand="whatsapp" /> Consultar garantía</a>
       </section>
       <p className="warranty-disclaimer">Información general sobre la cobertura comercial. Consultá las condiciones específicas en tu certificado.</p>
     </div>
@@ -226,17 +226,17 @@ export function WebNosotrosPage() {
       <section className="page-intro">
         <p className="eyebrow">Conocé Charly Tech Lab</p>
         <h1>Tecnología, explicada <span className="grad-text">sin enredos.</span></h1>
-        <p>Un negocio de Quepos dedicado a equipos reacondicionados y servicios técnicos para computadoras.</p>
+        <p>Somos un emprendimiento tecnológico de Quepos, Puntarenas. Vendemos laptops y computadoras reacondicionadas y ofrecemos mantenimiento y reparación de equipos.</p>
       </section>
       <div className="about-box">
-        <section>
+        <section className="about-copy">
           <h2>Comprar tecnología debería sentirse sencillo.</h2>
-          <p>Te explicamos el estado, las especificaciones y la disponibilidad de cada equipo. Atendemos en línea y coordinamos envíos de equipos a todo Costa Rica.</p>
-          <p>Para mantenimiento o reparación, consultá el pickup local y coordiná la recogida y la entrega por WhatsApp.</p>
+          <p>Queremos que sepás qué estás comprando, qué opciones tenés y qué necesita realmente tu equipo. Te explicamos su estado, sus especificaciones y su disponibilidad, y te recomendamos opciones según el uso que le vas a dar y tu presupuesto.</p>
+          <p>Atendemos en línea y coordinamos envíos de equipos a todo Costa Rica. Para mantenimiento o reparación, podés consultar el pickup local y acordar la recogida y la entrega por WhatsApp.</p>
           <a className="btn primary" href={WA_GENERAL} target="_blank" rel="noopener noreferrer"><BrandIcon brand="whatsapp" /> Conversemos</a>
         </section>
         <section className="about-card">
-          <p className="eyebrow">Nuestra forma de trabajar</p>
+          <div className="eyebrow">Nuestra forma de trabajar</div>
           <h2>Claro desde el primer mensaje.</h2>
           <p>Escuchamos lo que necesitás, revisamos las opciones y te explicamos el siguiente paso antes de avanzar.</p>
         </section>

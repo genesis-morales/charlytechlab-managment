@@ -14,6 +14,13 @@ const services = [
   'Varios servicios / otra consulta',
 ]
 
+const steps = [
+  { title: 'Enviás tu solicitud', description: 'Completá tu tarjeta y enviala por WhatsApp.' },
+  { title: 'Confirmamos la recogida', description: 'Revisamos cobertura, disponibilidad, costo y horario de recolección.' },
+  { title: 'Recibís tu equipo', description: 'Coordinamos la devolución y te contamos qué trabajo se hizo.' },
+]
+
+const pickupWhatsApp = whatsappLink('Hola, quisiera consultar por el servicio de pickup.')
 const emptyRequest = { name: '', zone: '', otherZone: '', type: '', model: '', service: '', detail: '', time: '' }
 
 export function WebPickupPage() {
@@ -63,16 +70,16 @@ export function WebPickupPage() {
       <section className="page-intro">
         <p className="eyebrow">Servicio de recolección y entrega</p>
         <h1>Tu equipo va y vuelve. <span className="grad-text">Así de simple.</span></h1>
-        <p>Coordiná la recolección de tu laptop o computadora para revisión o mantenimiento.</p>
+        <p>Coordiná la recolección y devolución de tu laptop o computadora para revisión o mantenimiento, sin tener que organizar el transporte por tu cuenta.</p>
       </section>
       <section className="pickup-hero">
         <div>
           <p className="eyebrow">Pickup Charly Tech Lab</p>
           <h2>Nos coordinamos para recibir tu equipo.</h2>
-          <p>Consultá por Quepos, La Inmaculada, Manuel Antonio u otra zona cercana. Confirmamos cobertura, disponibilidad, costo y horario por WhatsApp.</p>
+          <p>Contanos dónde estás, qué le pasa a tu equipo y qué tipo de atención necesitás. Podés consultar por Quepos, La Inmaculada, Manuel Antonio u otra zona cercana.</p>
           <div className="pickup-hero-actions">
             <a className="btn lime" href="#pickup-request" onClick={() => title.current?.focus({ preventScroll: true })}>Completar solicitud</a>
-            <a className="pickup-direct" href={whatsappLink('Hola, quisiera consultar por el servicio de pickup.')} target="_blank" rel="noopener noreferrer"><BrandIcon brand="whatsapp" /> Consulta rápida por WhatsApp</a>
+            <a className="pickup-direct" href={pickupWhatsApp} target="_blank" rel="noopener noreferrer"><BrandIcon brand="whatsapp" /> Consulta rápida por WhatsApp</a>
           </div>
         </div>
         <div className="pickup-visual">
@@ -87,7 +94,7 @@ export function WebPickupPage() {
         <div className="pickup-request-layout">
           <form className="pickup-request-form" onSubmit={sendRequest} aria-describedby="pickup-privacy">
             <h2 id="pickup-request-title" ref={title} tabIndex={-1}>Solicitá el pickup de tu equipo.</h2>
-            <p>Completá los datos y te preparamos el mensaje para WhatsApp.</p>
+            <p>Completá los datos y te preparamos el mensaje para WhatsApp. Acordamos con vos la cobertura, el costo y el horario antes de la recogida.</p>
             <div className="pickup-field-grid">
               <div className="pickup-field">
                 <label htmlFor="pickup-name">Tu nombre</label>
@@ -142,6 +149,9 @@ export function WebPickupPage() {
             <div className="pickup-form-footer">
               <button className="editorial-btn solid" type="submit" disabled={!valid}><BrandIcon brand="whatsapp" /> Abrir WhatsApp con mi solicitud</button>
               <p id="pickup-privacy" className="pickup-privacy">La web no guarda estos datos. Revisá el mensaje en WhatsApp y envialo cuando esté listo. Podés indicar tu zona sin escribir tu dirección exacta.</p>
+              <noscript>
+                <p className="pickup-privacy">Para solicitar el pickup con JavaScript desactivado, <a href={pickupWhatsApp}>escribinos por WhatsApp</a>.</p>
+              </noscript>
             </div>
           </form>
           <aside className="pickup-request-summary" aria-labelledby="pickup-summary-title">
@@ -156,12 +166,24 @@ export function WebPickupPage() {
           </aside>
         </div>
       </section>
-      <div className="section-head"><h2>En tres pasos</h2></div>
-      <ol className="steps">
-        <li className="step"><h3>Enviás tu solicitud</h3><p>Completá tu tarjeta y enviala por WhatsApp.</p></li>
-        <li className="step"><h3>Confirmamos la recogida</h3><p>Acordamos cobertura, disponibilidad, costo y horario.</p></li>
-        <li className="step"><h3>Recibís tu equipo</h3><p>Coordinamos la devolución y te contamos qué trabajo se hizo.</p></li>
-      </ol>
+      <section className="pickup-process" aria-labelledby="pickup-process-title">
+        <div className="section-head">
+          <div><div className="eyebrow">Cómo funciona</div><h2 id="pickup-process-title">En tres pasos</h2></div>
+        </div>
+        <ol className="steps" role="list">
+          {steps.map(({ title, description }, index) => (
+            <li className="step" key={title}>
+              <span className="step-num" aria-hidden="true">Paso {String(index + 1).padStart(2, '0')}</span>
+              <h3>{title}</h3>
+              <p>{description}</p>
+            </li>
+          ))}
+        </ol>
+        <div className="pickup-note">
+          <h3>Un detalle importante</h3>
+          <p>Enviar la solicitud inicia la coordinación por WhatsApp. La recolección y la entrega se acuerdan previamente según tu ubicación, la agenda y las condiciones del servicio.</p>
+        </div>
+      </section>
     </div>
   )
 }

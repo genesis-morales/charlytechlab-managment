@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowRight, ChevronLeft, ChevronRight, Laptop, RefreshCw, ShieldCheck } from 'lucide-react'
+import { AlertCircle, ArrowDown, ArrowRight, ChevronLeft, ChevronRight, Laptop, Monitor, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { usePublicProducts, type PublicProduct } from '../api/public'
@@ -48,8 +48,9 @@ function ProductCard({ product }: { product: PublicProduct }) {
   )
 }
 
-function CatalogResults({ result, outOfRange = false, resetPage }: {
+function CatalogResults({ result, filtered = false, outOfRange = false, resetPage }: {
   result: ReturnType<typeof usePublicProducts>
+  filtered?: boolean
   outOfRange?: boolean
   resetPage?: string
 }) {
@@ -75,8 +76,12 @@ function CatalogResults({ result, outOfRange = false, resetPage }: {
     <div className="stock-empty">
       <span className="stock-empty-icon"><Laptop className="i" aria-hidden="true" /></span>
       <div>
-        <h3 role="status">{outOfRange ? 'No hay equipos en esta página.' : 'No hay equipos en esta categoría por el momento.'}</h3>
-        <p>Podés consultar disponibilidad y opciones por WhatsApp.</p>
+        <h3 role="status">
+          {outOfRange ? 'No hay equipos en esta página.' : filtered ? 'No hay equipos con esta disponibilidad.' : 'Aún no hay equipos publicados.'}
+        </h3>
+        <p>{outOfRange || filtered
+          ? 'Podés consultar disponibilidad y opciones por WhatsApp.'
+          : 'Cuando publiquemos un equipo, acá vas a encontrar su precio, especificaciones y fotografías reales. Mientras tanto, podés consultarnos por WhatsApp.'}</p>
         <div className="inventory-buttons catalog-next">
           {outOfRange && resetPage && <Link className="editorial-btn border" to={resetPage}>Ir a la primera página</Link>}
           <a className="editorial-btn solid" href={WA_EQUIPO} target="_blank" rel="noopener noreferrer"><BrandIcon brand="whatsapp" /> Consultar</a>
@@ -129,21 +134,27 @@ export function WebEquiposPage() {
           <p className="inventory-kicker">Charly Tech Lab · Venta en línea</p>
           <h1>Equipos reacondicionados.</h1>
           <p>Laptops y computadoras para estudio, trabajo y uso diario. Consultá las opciones disponibles con atención personalizada y envíos nacionales en Costa Rica.</p>
-          <a className="editorial-btn solid" href={WA_EQUIPO} target="_blank" rel="noopener noreferrer"><BrandIcon brand="whatsapp" /> Consultar disponibilidad</a>
+          <div className="inventory-intro-actions">
+            <a className="editorial-btn solid" href={WA_EQUIPO} target="_blank" rel="noopener noreferrer"><BrandIcon brand="whatsapp" /> Consultar disponibilidad</a>
+            <a className="catalog-jump" href="#catalogo">Ver catálogo y filtros <ArrowDown className="i" aria-hidden="true" /></a>
+          </div>
         </div>
       </div>
-      <div className="inventory-head"><h2>Catálogo</h2><span>Precios en colones</span></div>
-      <nav className="catalog-filters" aria-label="Filtrar por disponibilidad">
-        {filters.map(({ value, label }) => (
-          <Link key={value} to={catalogPath(1, value)} aria-current={filter.value === value ? 'true' : undefined}>{label}</Link>
-        ))}
+      <div className="inventory-head"><h2 id="catalogo" tabIndex={-1}>Catálogo</h2><span>Precios en colones</span></div>
+      <nav className="catalog-filter-bar" aria-labelledby="catalog-filter-label">
+        <p id="catalog-filter-label">Filtrar por disponibilidad</p>
+        <div className="catalog-filters">
+          {filters.map(({ value, label }) => (
+            <Link key={value} to={catalogPath(1, value)} aria-current={filter.value === value ? 'true' : undefined}>{label}</Link>
+          ))}
+        </div>
       </nav>
       {metadata && !result.isError && metadata.total > 0 && page <= metadata.pages && (
         <p className="catalog-count" role="status">
           {metadata.total} {metadata.total === 1 ? 'equipo' : 'equipos'} · Página {page} de {metadata.pages}
         </p>
       )}
-      <CatalogResults result={result} outOfRange={page > 1} resetPage={catalogPath(1)} />
+      <CatalogResults result={result} filtered={filter.status !== undefined} outOfRange={page > 1} resetPage={catalogPath(1)} />
       {metadata && !result.isError && metadata.total > 0 && (metadata.pages > 1 || page > 1) && (
         <nav className="catalog-pagination" aria-label="Páginas del catálogo">
           {page > 1 && <Link to={catalogPath(page - 1)} className="editorial-btn border"><ChevronLeft className="i" aria-hidden="true" /> Anterior</Link>}
@@ -153,8 +164,8 @@ export function WebEquiposPage() {
       <section className="inventory-help">
         <div><h2>¿Qué tipo de equipo buscás?</h2><p>Te ayudamos a elegir una computadora según el uso que necesitás y tu presupuesto.</p></div>
         <div className="inventory-buttons">
-          <a className="editorial-btn border" href={WA_LAPTOP} target="_blank" rel="noopener noreferrer"><BrandIcon brand="whatsapp" /> Consultar laptops</a>
-          <a className="editorial-btn border" href={WA_COMPUTADORA} target="_blank" rel="noopener noreferrer"><BrandIcon brand="whatsapp" /> Consultar computadoras</a>
+          <a className="editorial-btn border" href={WA_LAPTOP} target="_blank" rel="noopener noreferrer"><Laptop className="i" aria-hidden="true" /> Consultar laptops</a>
+          <a className="editorial-btn border" href={WA_COMPUTADORA} target="_blank" rel="noopener noreferrer"><Monitor className="i" aria-hidden="true" /> Consultar computadoras</a>
         </div>
       </section>
       <section className="home-warranty inventory-warranty">
