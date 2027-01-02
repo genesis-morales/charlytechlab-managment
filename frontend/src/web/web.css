@@ -893,6 +893,7 @@
 .public-site .pickup-form-footer .editorial-btn {min-height:48px;font-size:14px;width:100%;gap:9px }
 .public-site .pickup-form-footer .editorial-btn .i {height:19px;width:19px }
 .public-site .pickup-privacy {margin:12px 0 0 }
+.public-site .pickup-privacy a {color:var(--violet-dark);text-decoration:underline }
 .public-site .pickup-request-summary {background:#F0EDF4 }
 .public-site .pickup-request-summary h2 {font-size:22px }
 .public-site .pickup-summary-record {background:#fff;border:1px solid var(--line);border-radius:10px;padding:17px;margin:18px 0 }
@@ -904,6 +905,11 @@
 .public-site .pickup-summary-note {border-left:3px solid var(--brand-accent);padding:3px 0 3px 13px;margin:18px 0 0;font-size:14px;line-height:1.6;color:var(--ink-soft) }
 .public-site .pickup-hero-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap }
 .public-site .pickup-hero-actions .pickup-direct {color:#E8DFF0;font-size:14px;text-decoration:underline;text-underline-offset:3px }
+.public-site .pickup-process {margin:36px 0 }
+.public-site .step-num {display:inline-block;border-radius:20px;padding:6px 11px;background:var(--lilac);color:var(--violet-dark);font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase }
+.public-site .pickup-note {background:#fff;border:1px solid var(--line);border-left:3px solid var(--violet);border-radius:12px;padding:20px 24px }
+.public-site .pickup-note h3 {font-size:17px;margin:0 0 6px }
+.public-site .pickup-note p {color:var(--ink-soft);font-size:15px;line-height:1.65;margin:0 }
 
 @media(max-width:900px){
 .public-site .pickup-request-layout {grid-template-columns:1fr }
@@ -933,7 +939,8 @@
 }
 
 .public-site #contenido-publico,
-.public-site #pickup-request {
+.public-site #pickup-request,
+.public-site #catalogo {
   scroll-margin-top: 96px;
 }
 
@@ -1033,11 +1040,48 @@
   font-size: 14px;
 }
 
+.public-site .inventory-intro-actions,
 .public-site .catalog-filters,
 .public-site .catalog-pagination {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+.public-site .inventory-intro-actions {
+  align-items: center;
+  column-gap: 20px;
+}
+
+.public-site .inventory-intro .catalog-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  color: var(--mauve);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.public-site .inventory-intro .catalog-jump:focus-visible {outline-color:var(--mauve) }
+
+.public-site .catalog-filter-bar {
+  margin: 0 0 20px;
+  padding: 14px 16px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.public-site .catalog-filter-bar p {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.public-site .catalog-pagination {
   margin: 16px 0 20px;
 }
 
@@ -1045,13 +1089,16 @@
   display: inline-flex;
   min-height: 44px;
   align-items: center;
-  border-radius: 8px;
-  border: 1px solid var(--line);
+  border-radius: 999px;
+  border: 1px solid var(--lilac-2);
   padding: 8px 16px;
-  background: var(--white);
+  background: var(--lilac);
+  color: var(--violet-dark);
   font-size: 13px;
   font-weight: 600;
 }
+
+.public-site .catalog-filters a:hover {border-color:var(--violet) }
 
 .public-site .catalog-filters a[aria-current="true"] {
   background: var(--deep);

@@ -226,13 +226,13 @@ export function WebNosotrosPage() {
       <section className="page-intro">
         <p className="eyebrow">Conocé Charly Tech Lab</p>
         <h1>Tecnología, explicada <span className="grad-text">sin enredos.</span></h1>
-        <p>Un negocio de Quepos dedicado a equipos reacondicionados y servicios técnicos para computadoras.</p>
+        <p>Somos un emprendimiento tecnológico de Quepos, Puntarenas. Vendemos laptops y computadoras reacondicionadas y ofrecemos mantenimiento y reparación de equipos.</p>
       </section>
       <div className="about-box">
         <section className="about-copy">
           <h2>Comprar tecnología debería sentirse sencillo.</h2>
-          <p>Te explicamos el estado, las especificaciones y la disponibilidad de cada equipo. Atendemos en línea y coordinamos envíos de equipos a todo Costa Rica.</p>
-          <p>Para mantenimiento o reparación, consultá el pickup local y coordiná la recogida y la entrega por WhatsApp.</p>
+          <p>Queremos que sepás qué estás comprando, qué opciones tenés y qué necesita realmente tu equipo. Te explicamos su estado, sus especificaciones y su disponibilidad, y te recomendamos opciones según el uso que le vas a dar y tu presupuesto.</p>
+          <p>Atendemos en línea y coordinamos envíos de equipos a todo Costa Rica. Para mantenimiento o reparación, podés consultar el pickup local y acordar la recogida y la entrega por WhatsApp.</p>
           <a className="btn primary" href={WA_GENERAL} target="_blank" rel="noopener noreferrer"><BrandIcon brand="whatsapp" /> Conversemos</a>
         </section>
         <section className="about-card">
