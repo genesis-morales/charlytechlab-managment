@@ -48,12 +48,31 @@ function ProductCard({ product }: { product: PublicProduct }) {
   )
 }
 
-function CatalogResults({ result, filtered = false, outOfRange = false, resetPage }: {
+interface CatalogResultsProps {
   result: ReturnType<typeof usePublicProducts>
   filtered?: boolean
   outOfRange?: boolean
   resetPage?: string
-}) {
+}
+
+function CatalogResults(props: CatalogResultsProps) {
+  const { result, filtered, outOfRange } = props
+  let emptyHeading = ''
+  if (result.isSuccess && result.data.data.length === 0) {
+    if (outOfRange) emptyHeading = 'No hay equipos en esta página.'
+    else if (filtered) emptyHeading = 'No hay equipos con esta disponibilidad.'
+    else emptyHeading = 'Aún no hay equipos publicados.'
+  }
+
+  return (
+    <>
+      <p className="sr-only" role="status">{emptyHeading}</p>
+      <CatalogResultsContent {...props} emptyHeading={emptyHeading} />
+    </>
+  )
+}
+
+function CatalogResultsContent({ result, filtered, outOfRange, resetPage, emptyHeading }: CatalogResultsProps & { emptyHeading: string }) {
   if (result.isPending) return <p className="catalog-progress" role="status">Cargando equipos…</p>
 
   if (result.isError) return (
@@ -72,13 +91,11 @@ function CatalogResults({ result, filtered = false, outOfRange = false, resetPag
     </div>
   )
 
-  if (result.data.data.length === 0) return (
+  if (emptyHeading) return (
     <div className="stock-empty">
       <span className="stock-empty-icon"><Laptop className="i" aria-hidden="true" /></span>
       <div>
-        <h3 role="status">
-          {outOfRange ? 'No hay equipos en esta página.' : filtered ? 'No hay equipos con esta disponibilidad.' : 'Aún no hay equipos publicados.'}
-        </h3>
+        <h3>{emptyHeading}</h3>
         <p>{outOfRange || filtered
           ? 'Podés consultar disponibilidad y opciones por WhatsApp.'
           : 'Cuando publiquemos un equipo, acá vas a encontrar su precio, especificaciones y fotografías reales. Mientras tanto, podés consultarnos por WhatsApp.'}</p>

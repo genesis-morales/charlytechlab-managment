@@ -5,18 +5,15 @@ import { build } from 'vite'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const output = new URL('../dist/', import.meta.url)
+const officialOrigin = 'https://www.charlytechlab.com'
 
 function productionOrigin() {
-  const vercelEnvironment = process.env.VERCEL_ENV
-  if (process.env.PUBLIC_SITE_INDEXABLE !== '1' || (vercelEnvironment && vercelEnvironment !== 'production')) return
-  const configuredURL = process.env.PUBLIC_SITE_URL ?? ''
-  const url = URL.canParse(configuredURL) ? new URL(configuredURL) : undefined
-  if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || url.pathname !== '/' ||
-    url.search || url.hash || !url.hostname.includes('.') || url.hostname.endsWith('.vercel.app') ||
-    url.hostname.endsWith('.chatgpt.site')) {
-    throw new Error('PUBLIC_SITE_URL debe ser el origen HTTPS del dominio oficial de Charly Tech Lab.')
+  if (process.env.VERCEL_ENV !== 'production' || process.env.PUBLIC_SITE_INDEXABLE !== '1') return
+  const configuredURL = process.env.PUBLIC_SITE_URL?.trim()
+  if (configuredURL !== officialOrigin && configuredURL !== officialOrigin + '/') {
+    throw new Error('PUBLIC_SITE_URL debe ser ' + officialOrigin + '.')
   }
-  return url.origin
+  return officialOrigin
 }
 
 const escape = value => value.replace(/[&<>"']/g, character => ({

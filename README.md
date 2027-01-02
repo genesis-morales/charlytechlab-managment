@@ -158,6 +158,12 @@ ninguna migración ni se validó un despliegue durante la revisión de la v1.
 2. Root directory: `frontend`
 3. Variable de entorno: `VITE_API_URL=https://tu-backend.onrender.com/api`
 
+#### Indexación del dominio oficial
+
+En **Production**, activar el acceso a las variables de sistema de Vercel y configurar `PUBLIC_SITE_INDEXABLE=1` y `PUBLIC_SITE_URL=https://www.charlytechlab.com`. Crear un nuevo despliegue de Production para que el build reciba `VERCEL_ENV=production` y genere las canónicas y el sitemap de las siete páginas comerciales. Preview, desarrollo, CRM, inicio de sesión y verificación de garantías conservan `noindex`.
+
+Después del despliegue, verificar las canónicas, la metaetiqueta `robots` y cualquier encabezado `X-Robots-Tag`. Comprobar que `/sitemap.xml` responda `200` y que `robots.txt` lo anuncie. [Variables de sistema de Vercel](https://vercel.com/docs/environment-variables/system-environment-variables) · [Variables y redespliegue](https://vercel.com/docs/environment-variables/managing-environment-variables).
+
 Toda variable `VITE_*` queda visible en el navegador: usar únicamente la URL
 pública de la API. Comprobar las redirecciones de la SPA al abrir rutas como
 `/login` y `/equipos` directamente en producción.
