@@ -17,8 +17,8 @@ const navigation = [
 function Brand() {
   return (
     <Link className="brand" to="/" aria-label="Charly Tech Lab, inicio">
-      <span className="brand-mark brand-mascot">
-        <img src={assets.logo} alt="" width={108} height={192} />
+      <span className="brand-mascot">
+        <img src={assets.logo} alt="" width={160} height={160} />
       </span>
       <span>
         <span className="brand-name">Charly<span>Tech Lab</span></span>

@@ -38,7 +38,6 @@
 .public-site header {background:rgba(248,246,253,.88);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;backdrop-filter:blur(14px) }
 .public-site .nav {max-width:1200px;margin:auto;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;gap:24px }
 .public-site .brand {display:flex;align-items:center;gap:11px;min-width:190px }
-.public-site .brand-mark {width:40px;height:40px;border-radius:13px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:19px;background:var(--grad);box-shadow:0 8px 18px rgba(123,79,214,.35) }
 .public-site .brand-name {font-size:19px;font-weight:800;letter-spacing:-.6px;line-height:1.05 }
 .public-site .brand-name span {color:var(--violet) }
 .public-site .brand small {display:block;color:var(--muted);font-size:9px;letter-spacing:1.6px;margin-top:4px;font-weight:600 }
@@ -72,6 +71,7 @@
 .public-site .split-cta:before {content:"";position:absolute;right:-60px;top:-80px;width:260px;height:260px;border-radius:50%;border:40px solid rgba(255,255,255,.06) }
 .public-site .split-cta:after {content:"";position:absolute;left:38%;bottom:-120px;width:220px;height:220px;border-radius:50%;background:rgba(177,138,232,.08) }
 .public-site .split-cta>* {position:relative;z-index:1 }
+.public-site .split-cta > .btn {justify-self:start }
 .public-site .split-cta h2 {font-size:32px;letter-spacing:-1px;margin:10px 0;line-height:1.1 }
 .public-site .split-cta p {color:#e2d8fb;font-size:14px;max-width:540px;margin:0 }
 .public-site .split-cta .eyebrow {color:var(--lime) }
@@ -104,8 +104,12 @@
 .public-site .step p {font-size:13px;color:var(--muted);margin:0 }
 .public-site .about-box {display:grid;grid-template-columns:1fr 1fr;gap:34px;align-items:center;margin:44px 0 }
 .public-site .about-box h2 {font-size:32px;letter-spacing:-1.2px;line-height:1.1 }
-.public-site .about-box>div>p {font-size:14px;color:var(--ink-soft) }
-.public-site .about-card {background:linear-gradient(140deg,#7b4fd6,#2a1f47);color:white;border-radius:28px;padding:36px;min-height:280px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 24px 50px rgba(76,46,150,.3) }
+.public-site .about-copy h2 {margin-bottom:14px }
+.public-site .about-copy p {color:var(--ink-soft);margin:0 0 12px }
+.public-site .about-copy .btn {margin-top:6px }
+.public-site .about-card {background:linear-gradient(140deg,#7b4fd6,#2a1f47);color:white;border-radius:28px;padding:36px;min-height:280px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 24px 50px rgba(76,46,150,.3);gap:16px }
+.public-site .about-card h2,.public-site .about-card p {margin:0 }
+.public-site .about-card h2 {font-size:30px;letter-spacing:-1px }
 .public-site .about-card .eyebrow {color:var(--lime) }
 .public-site .about-card p {color:#e2d8fb;font-size:14px }
 .public-site .contact-grid {display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:28px 0 }
@@ -218,6 +222,7 @@
 .public-site .warranty-cards,.public-site .warranty-explainer {grid-template-columns:1fr }
 .public-site .warranty-explainer {padding:28px 22px;gap:14px }
 .public-site .warranty-card {padding:24px }
+.public-site .warranty-duration {font-size:56px }
 }
 .public-site .hero {background:var(--grad-soft);grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:34px }
 .public-site .hero:before {display:none }
@@ -243,8 +248,8 @@
 .public-site header {background:#fff;border-bottom:1px solid #eeeaf0;backdrop-filter:none }
 .public-site .nav {min-height:84px;gap:20px;padding-top:12px;padding-bottom:12px }
 .public-site .brand {min-width:200px;gap:10px }
-.public-site .brand .brand-mascot {position:relative;display:block;width:45px;height:45px;min-width:45px;border-radius:10px;background:#d8c0f2;box-shadow:none;overflow:hidden }
-.public-site .brand .brand-mascot img {width:67px;max-width:none;position:absolute;left:-11px;top:-30px;height:auto }
+.public-site .brand .brand-mascot {display:block;width:45px;height:45px;min-width:45px }
+.public-site .brand .brand-mascot img {display:block;width:100%;height:100%;object-fit:contain }
 .public-site .brand-name {font-size:20px;letter-spacing:-.9px;font-weight:700 }
 .public-site .brand small {font-size:8px;letter-spacing:1.15px;margin-top:3px }
 .public-site .navlinks {gap:20px;background:none;border:0;border-radius:0;padding:0 }
@@ -583,10 +588,6 @@
 .public-site .inventory-buttons {flex-direction:column;align-items:stretch }
 }
 .public-site .about-box {grid-template-columns:repeat(2,minmax(0,1fr)) }
-.public-site .about-box > div {min-width:0 }
-.public-site .about-box > .about-card > p {color:#fff;line-height:1.65;margin-bottom:0 }
-.public-site .about-card .eyebrow {color:#fff }
-.public-site .about-card {gap:16px }
 .public-site .reel-platforms {display:flex;flex-wrap:wrap;gap:9px;align-items:stretch }
 .public-site .work-lower-copy .reel-platforms .editorial-btn {gap:7px;min-height:44px;padding:10px 14px;font-size:13px;white-space:nowrap }
 .public-site .work-lower-copy .reel-platforms .editorial-btn .i {width:18px;height:18px;margin-right:0 }
@@ -645,7 +646,7 @@
 .public-site header .brand-name {color:#fff;font-size:19px;letter-spacing:-.8px;white-space:nowrap }
 .public-site header .brand-name span {color:#c3a5ee }
 .public-site header .brand small {color:#d4cbdc;font-size:8px;letter-spacing:1.1px;white-space:nowrap }
-.public-site header .brand .brand-mascot {width:43px;height:43px;min-width:43px;border-radius:12px }
+.public-site header .brand .brand-mascot {width:43px;height:43px;min-width:43px }
 .public-site header .navlinks {display:flex;gap:3px;align-items:center;background:transparent;border:0;border-radius:999px;padding:0 }
 .public-site header .navlinks a {
  color:#f3eef8;position:relative;border:1px solid transparent;border-radius:999px;
@@ -678,7 +679,7 @@
 .public-site header {width:calc(100% - 28px);top:10px;margin:10px auto 12px }
 .public-site header .nav {min-height:62px;gap:10px;padding:6px 7px 6px 11px }
 .public-site header .nav .brand {gap:8px }
-.public-site header .brand .brand-mascot {width:40px;height:40px;min-width:40px;border-radius:11px }
+.public-site header .brand .brand-mascot {width:40px;height:40px;min-width:40px }
 .public-site header .brand-name {font-size:18px }
 .public-site header .brand small {font-size:7.5px;letter-spacing:.9px }
 .public-site header .nav-actions {display:none }
@@ -778,7 +779,7 @@
 .public-site .contact-card:hover {box-shadow:var(--shadow-sm);border-color:var(--lilac-2) }
 .public-site .about-card,.public-site .split-cta,.public-site .warranty-explainer {background:var(--brand-plum);border-radius:12px;box-shadow:none }
 .public-site .about-card .eyebrow,.public-site .split-cta .eyebrow,.public-site .warranty-explainer .eyebrow {color:var(--mauve) }
-.public-site .about-box>.about-card>p,.public-site .split-cta p,.public-site .warranty-explainer p,.public-site .warranty-steps span {color:var(--brand-dark-text) }
+.public-site .about-card p,.public-site .split-cta p,.public-site .warranty-explainer p,.public-site .warranty-steps span {color:var(--brand-dark-text) }
 .public-site .warranty-card.featured {background:var(--deep);border-color:var(--deep);color:#fff }
 .public-site .warranty-card:not(.featured) .warranty-duration {background:none;color:var(--violet);-webkit-text-fill-color:currentColor }
 .public-site .featured .warranty-duration,.public-site .featured .warranty-symbol,.public-site .featured .warranty-tag {color:var(--mauve) }
@@ -804,13 +805,13 @@
   background: var(--mauve);
   border-color: var(--mauve);
 }
-.public-site .split-cta .editorial-btn.border:focus-visible {
+.public-site .split-cta :is(.editorial-btn.border, .btn):focus-visible {
   outline-color: var(--mauve);
 }
 .public-site .premium-hero .editorial-btn.solid:hover,.public-site .inventory-intro .editorial-btn.solid:hover,.public-site .equipment-assist .editorial-btn:hover {background:#D4BDF3 }
 .public-site .home-social a {background:#fff;border-color:var(--line);border-radius:8px;color:var(--violet) }
 .public-site .home-social a:hover {background:var(--lilac);border-color:var(--lilac-2) }
-.public-site .service p,.public-site .step p,.public-site .contact-card p,.public-site .warranty-card p,.public-site .warranty-card li,.public-site .about-box>div>p,.public-site .warranty-steps span {font-size:15px;line-height:1.65 }
+.public-site .service p,.public-site .step p,.public-site .contact-card p,.public-site .warranty-card p,.public-site .warranty-card li,.public-site .about-box p,.public-site .warranty-steps span {font-size:15px;line-height:1.65 }
 .public-site .service h2,.public-site .step h3,.public-site .contact-card h2 {font-size:17px }
 .public-site .warranty-disclaimer {font-size:12px;line-height:1.6 }
 .public-site footer {background:var(--deep);color:#fff }
